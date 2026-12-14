@@ -49,6 +49,7 @@ export type SceneUnit = {
 export type SceneFloor = { id: string | null; name: string; level: number; units: SceneUnit[] };
 
 const EXPIRING_DAYS = 30;
+const FACILITY_NAMES: Record<string, string> = { coffee: "ركن القهوة", parking: "باركينج", lounge: "استراحة", prayer: "مصلى", reception: "الاستقبال", storage: "مخزن", wc: "دورات المياه" };
 const PLAN_TYPE_NAMES: Record<string, string> = { PRIVATE_OFFICE: "مكتب خاص", SHARED_OFFICE: "مكتب مشترك", MEETING_ROOM: "قاعة اجتماعات", ADMIN_SPACE: "مساحة إدارية", FACILITY: "مرافق" };
 const ROW_WIDTH = 30; // عرض صف الترتيب التلقائي بالأمتار
 const GAP = 1.5;
@@ -219,8 +220,8 @@ export async function getBranchScene(db: Db, actor: Actor, branchId: string) {
     .map((p) => ({
       id: `plan:${p.code}`,
       code: p.type === "FACILITY" ? (p.label ?? p.code) : p.code,
-      typeKey: p.facility === "coffee" ? "COFFEE" : p.facility === "parking" ? "PARKING" : p.type,
-      typeName: p.facility === "coffee" ? "ركن القهوة" : p.facility === "parking" ? "باركينج" : (PLAN_TYPE_NAMES[p.type] ?? p.type),
+      typeKey: p.facility && p.facility !== "wc" ? p.facility.toUpperCase() : p.type,
+      typeName: (p.facility && FACILITY_NAMES[p.facility]) || (PLAN_TYPE_NAMES[p.type] ?? p.type),
       floorId: p.floor ? (planFloorIds.get(p.floor) ?? null) : null,
       x: p.x,
       y: p.y,

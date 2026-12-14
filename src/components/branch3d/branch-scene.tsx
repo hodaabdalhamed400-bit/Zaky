@@ -27,7 +27,11 @@ const ROOM_LIGHT: Record<SceneTone, [number, number] | null> = {
 };
 
 const iconFor = (u: SceneUnit): BadgeIcon =>
-  u.kind === "facility" ? (u.typeKey === "COFFEE" ? "coffee" : u.typeKey === "PARKING" ? "car" : "water") : u.kind === "plan" ? "plan" : u.typeKey === "MEETING_ROOM" ? "meeting" : u.typeKey === "SHARED_OFFICE" ? "people" : u.typeKey === "ADMIN_SPACE" ? "admin" : "desk";
+  u.kind === "facility" ? (FACILITY_ICON[u.typeKey] ?? "water") : u.kind === "plan" ? "plan" : u.typeKey === "MEETING_ROOM" ? "meeting" : u.typeKey === "SHARED_OFFICE" ? "people" : u.typeKey === "ADMIN_SPACE" ? "admin" : "desk";
+
+const FACILITY_ICON: Record<string, BadgeIcon> = { COFFEE: "coffee", PARKING: "car", LOUNGE: "sofa", PRAYER: "prayer", RECEPTION: "admin", STORAGE: "box" };
+/** مرافق تُفرش بأرضية خشبية دافئة (والحمامات والمخازن بلاط) */
+const WARM_FACILITIES = new Set(["COFFEE", "LOUNGE", "PRAYER", "RECEPTION"]);
 
 const OUTFITS: Outfit[] = ["thobe", "abaya", "thobe", "casual", "abaya", "thobe", "abaya", "casual"];
 
@@ -256,19 +260,29 @@ export function BranchScene({ floors, height = 620 }: { floors: SceneFloor[]; he
         scene.add(fg);
         floorGroups.push(fg);
 
+        // حدود هذا الدور (الأدوار قد تختلف مساحتها): الأرضية والسور على مقاس الدور نفسه
+        const fb = floor.units.length
+          ? { x0: Math.min(...floor.units.map((u) => u.x)), x1: Math.max(...floor.units.map((u) => u.x + u.w)), y0: Math.min(...floor.units.map((u) => u.y)), y1: Math.max(...floor.units.map((u) => u.y + u.d)) }
+          : { x0: 0, x1: maxW, y0: 0, y1: maxD };
+        const fw = Math.max(4, fb.x1 - fb.x0);
+        const fd = Math.max(4, fb.y1 - fb.y0);
+        const base = new THREE.Group();
+        base.position.set(ox + (fb.x0 + fb.x1) / 2, 0, oz + (fb.y0 + fb.y1) / 2);
+        fg.add(base);
+
         // أرضية بلاط داكنة بحافة متوهجة
-        const slab = box(maxW + 4, 0.3, maxD + 4, mat.slab);
-        (day ? tex.tilesLight : tex.tiles).repeat.set((maxW + 4) / 8, (maxD + 4) / 8);
+        const slab = box(fw + 4, 0.3, fd + 4, mat.slab);
+        (day ? tex.tilesLight : tex.tiles).repeat.set((fw + 4) / 8, (fd + 4) / 8);
         slab.position.set(0, -0.15, 0);
-        fg.add(slab);
-        const edge = box(maxW + 4.2, 0.12, maxD + 4.2, mat.slabEdge);
+        base.add(slab);
+        const edge = box(fw + 4.2, 0.12, fd + 4.2, mat.slabEdge);
         edge.position.y = -0.33;
-        fg.add(edge);
-        if (!day) fg.add(rect(maxW + 4, maxD + 4, 0.01, mat.edge));
+        base.add(edge);
+        if (!day) base.add(rect(fw + 4, fd + 4, 0.01, mat.edge));
         else {
           // سور خارجي أبيض بزوايا مستديرة يؤطر المبنى مثل مجسمات التصميم الداخلي
-          const OW = maxW + 4;
-          const OD = maxD + 4;
+          const OW = fw + 4;
+          const OD = fd + 4;
           const th = 0.3;
           const hh = WALL_H * 0.85;
           for (const [w, d, x, z] of [
@@ -279,19 +293,19 @@ export function BranchScene({ floors, height = 620 }: { floors: SceneFloor[]; he
           ] as const) {
             const wall = box(w, hh, d, mat.wallDay);
             wall.position.set(x, hh / 2, z);
-            fg.add(wall);
+            base.add(wall);
           }
           for (const [x, z, a] of [[-1, -1, Math.PI], [1, -1, Math.PI * 1.5], [1, 1, 0], [-1, 1, Math.PI / 2]] as const) {
             const corner = new THREE.Mesh(new THREE.CylinderGeometry(0.6 + th / 2, 0.6 + th / 2, hh, 20, 1, true, a, Math.PI / 2), mat.wallDay);
             corner.position.set(x * (OW / 2 - 0.6), hh / 2, z * (OD / 2 - 0.6));
             (corner.material as Material).side = THREE.DoubleSide;
-            fg.add(corner);
+            base.add(corner);
           }
         }
 
         for (let i = 0; i < (day ? 0 : lightsPerFloor); i++) {
-          const l = new THREE.PointLight(0xffb36b, 34, Math.max(14, maxW / lightsPerFloor + 6), 1.6);
-          l.position.set(ox + (maxW * (i + 0.5)) / lightsPerFloor, 2.3, 0);
+          const l = new THREE.PointLight(0xffb36b, 34, Math.max(14, fw / lightsPerFloor + 6), 1.6);
+          l.position.set(ox + fb.x0 + (fw * (i + 0.5)) / lightsPerFloor, 2.3, oz + (fb.y0 + fb.y1) / 2);
           fg.add(l);
         }
 
@@ -301,7 +315,7 @@ export function BranchScene({ floors, height = 620 }: { floors: SceneFloor[]; he
           : "rounded-full bg-slate-950/80 px-3 py-1 text-xs font-bold text-cyan-100 shadow-lg ring-1 ring-cyan-300/30 backdrop-blur";
         floorLabel.textContent = floor.name;
         const fl = new CSS2DObject(floorLabel);
-        fl.position.set(-maxW / 2 - 1, 0.4, maxD / 2 + 1.6);
+        fl.position.set(ox + fb.x0 - 1, 0.4, oz + fb.y1 + 1.6);
         // اسم الدور يظهر فقط في المباني متعددة الأدوار (لا داعي لعلامة «الفرع» في الدور الواحد)
         if (floors.length > 1) fg.add(fl);
 
@@ -309,15 +323,15 @@ export function BranchScene({ floors, height = 620 }: { floors: SceneFloor[]; he
         const lanes: number[] = [];
         {
           const cands: { y: number; cover: number }[] = [];
-          for (let y = 0.6; y < maxD - 0.6; y += 0.25) {
+          for (let y = fb.y0 + 0.6; y < fb.y1 - 0.6; y += 0.25) {
             const cover = floor.units.filter((u) => y > u.y - 0.05 && y < u.y + u.d + 0.05).reduce((sum, u) => sum + u.w, 0);
             cands.push({ y, cover });
           }
           for (const c of cands.sort((a, b) => a.cover - b.cover)) {
-            if (c.cover > maxW * 0.35 || lanes.length >= 2) break;
+            if (c.cover > fw * 0.35 || lanes.length >= 2) break;
             if (lanes.every((l) => Math.abs(l - c.y) > 2)) lanes.push(c.y);
           }
-          if (!lanes.length) lanes.push(maxD + 0.8);
+          if (!lanes.length) lanes.push(fb.y1 + 0.8);
         }
         const laneZ = lanes.map((l) => oz + l);
         const laneSpan = laneZ.map(() => [0, 0] as [number, number]);
@@ -338,7 +352,7 @@ export function BranchScene({ floors, height = 620 }: { floors: SceneFloor[]; he
           const floorMat =
             ghost ? new THREE.MeshStandardMaterial({ color: day ? 0xe4dbcf : 0x1a2536, roughness: 0.9, emissive: tone, emissiveIntensity: 0 })
             : u.typeKey === "PARKING" ? new THREE.MeshStandardMaterial({ color: day ? 0x9a9ca1 : 0x2a2f38, roughness: 0.95, emissive: tone, emissiveIntensity: 0 })
-            : u.kind === "facility" ? new THREE.MeshStandardMaterial({ color: day ? 0xe6e4e0 : 0x5d6b7e, roughness: 0.5, emissive: tone, emissiveIntensity: 0 })
+            : u.kind === "facility" && !WARM_FACILITIES.has(u.typeKey) ? new THREE.MeshStandardMaterial({ color: day ? 0xe6e4e0 : 0x5d6b7e, roughness: 0.5, emissive: tone, emissiveIntensity: 0 })
             : new THREE.MeshStandardMaterial({ map: day ? tex.woodLight : tex.wood, color: u.typeKey === "MEETING_ROOM" ? (day ? 0xf2e6d6 : 0xd8c2a8) : 0xffffff, roughness: 0.65, emissive: tone, emissiveIntensity: 0 });
           const tile = box(u.w - 0.12, 0.06, u.d - 0.12, floorMat);
           tile.position.y = 0.03;
@@ -510,6 +524,91 @@ export function BranchScene({ floors, height = 620 }: { floors: SceneFloor[]; he
             const pl2 = plant();
             pl2.position.set(u.w / 2 - 0.35, 0, -u.d / 2 + 0.35);
             g.add(pl2);
+          } else if (u.typeKey === "LOUNGE" || u.typeKey === "RECEPTION") {
+            // استراحة: كنبة وكرسيان وطاولة قهوة — والاستقبال: نفس الجلسة مع كاونتر استقبال في المقدمة
+            const reception = u.typeKey === "RECEPTION";
+            const zoneD = reception ? u.d * 0.55 : u.d;
+            const zoneZ = reception ? -u.d / 2 + zoneD / 2 : 0;
+            const along = !reception && u.w >= u.d;
+            const len = Math.min(2.4, (reception ? u.w : along ? u.w : u.d) * 0.55);
+            const sofa = box(len, 0.42, 0.8, mat.sofa);
+            const back = box(len, 0.45, 0.18, mat.sofa);
+            const sofaZ = zoneZ - zoneD / 2 + 0.6;
+            sofa.position.set(0, 0.21, sofaZ);
+            back.position.set(0, 0.62, sofaZ - 0.32);
+            const pillows = [-len / 3, len / 3].map((px) => {
+              const p = box(0.34, 0.3, 0.12, mat.dark);
+              p.position.set(px, 0.55, sofaZ - 0.18);
+              return p;
+            });
+            const table = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 0.06, 28), mat.wood);
+            table.position.set(0, 0.42, sofaZ + 1.05);
+            const tLeg = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.12, 0.4, 10), mat.dark);
+            tLeg.position.set(0, 0.2, sofaZ + 1.05);
+            g.add(sofa, back, table, tLeg, ...pillows);
+            for (const sgn of [-1, 1]) {
+              const arm = new THREE.Group();
+              const seat = box(0.7, 0.42, 0.7, mat.dark);
+              seat.position.y = 0.21;
+              const ab = box(0.7, 0.4, 0.14, mat.dark);
+              ab.position.set(0, 0.6, -0.28);
+              arm.add(seat, ab);
+              arm.position.set(sgn * (len / 2 + 0.55), 0, sofaZ + 1.05);
+              arm.rotation.y = sgn < 0 ? Math.PI / 2 : -Math.PI / 2;
+              g.add(arm);
+            }
+            const rug = new THREE.Mesh(new THREE.PlaneGeometry(len + 1.6, 2.4), mat.rug);
+            rug.rotation.x = -Math.PI / 2;
+            rug.position.set(0, 0.066, sofaZ + 0.75);
+            g.add(rug);
+            if (reception) {
+              const dw = Math.min(2.6, u.w * 0.7);
+              const deskZ = u.d / 2 - 1.3;
+              const counter = box(dw, 1.0, 0.6, mat.wood);
+              counter.position.set(0, 0.5, deskZ);
+              const top = box(dw + 0.08, 0.05, 0.68, mat.pot);
+              top.position.set(0, 1.03, deskZ);
+              const glow = box(dw, 0.04, 0.02, mat.lampGlow);
+              glow.position.set(0, 0.08, deskZ + 0.31);
+              const c = chair(mat.dark);
+              c.position.set(0, 0, deskZ - 0.75);
+              c.rotation.y = Math.PI;
+              const scr = box(0.5, 0.32, 0.03, mat.screenOn);
+              scr.position.set(0, 1.22, deskZ - 0.1);
+              scr.rotation.y = Math.PI;
+              g.add(counter, top, glow, c, scr);
+              if (!ghost) seat(0, deskZ - 0.72, 0);
+            }
+          } else if (u.typeKey === "PRAYER") {
+            // مصلى: سجادات صلاة صفوفًا باتجاه الجدار الخلفي
+            const rugMat = [new THREE.MeshStandardMaterial({ color: 0x1f4d3a, roughness: 1 }), new THREE.MeshStandardMaterial({ color: 0x7a2430, roughness: 1 })];
+            const cols = Math.max(1, Math.floor((u.w - 0.4) / 0.95));
+            const rows = Math.max(1, Math.floor((u.d - 0.6) / 1.5));
+            for (let r = 0; r < rows; r++)
+              for (let i = 0; i < cols; i++) {
+                const m = box(0.7, 0.03, 1.2, rugMat[(r + i) % 2]!);
+                m.position.set(-u.w / 2 + 0.2 + (u.w - 0.4) * ((i + 0.5) / cols), 0.075, -u.d / 2 + 0.4 + 0.75 + r * 1.5);
+                g.add(m);
+              }
+            const shelf = box(Math.min(1.6, u.w * 0.6), 0.5, 0.3, mat.wood);
+            shelf.position.set(0, 0.25, -u.d / 2 + 0.2);
+            g.add(shelf);
+          } else if (u.typeKey === "STORAGE") {
+            // مخزن: أرفف وصناديق
+            const n = Math.max(1, Math.floor((u.w - 0.3) / 1.1));
+            const boxMat = new THREE.MeshStandardMaterial({ color: 0xd9bf94, roughness: 0.9 });
+            for (let i = 0; i < n; i++) {
+              const x = -u.w / 2 + 0.15 + (u.w - 0.3) * ((i + 0.5) / n);
+              const rack = box(1, Math.min(1.8, WALL_H - 0.1), 0.45, mat.dark);
+              rack.position.set(x, Math.min(1.8, WALL_H - 0.1) / 2, -u.d / 2 + 0.35);
+              (rack.material as Material).transparent = false;
+              g.add(rack);
+              for (let lv = 0; lv < 3; lv++) {
+                const b = box(0.38, 0.28, 0.38, boxMat);
+                b.position.set(x + (lv % 2 ? 0.22 : -0.22), 0.3 + lv * 0.42, -u.d / 2 + 0.6);
+                g.add(b);
+              }
+            }
           } else if (u.kind === "facility") {
             const n = Math.max(2, Math.floor(u.w / 1.1));
             for (let i = 0; i < n; i++) {
@@ -679,7 +778,7 @@ export function BranchScene({ floors, height = 620 }: { floors: SceneFloor[]; he
         for (let p = 0; p < people; p++) {
           const li = p % laneZ.length;
           const person = kit.person(OUTFITS[(p + fi * 3) % OUTFITS.length]!, { seed: Math.random() });
-          const span: [number, number] = [-maxW / 2 + 0.8, maxW / 2 - 0.8];
+          const span: [number, number] = [ox + fb.x0 + 0.8, ox + fb.x1 - 0.8];
           const w: Walker = {
             p: person,
             x: span[0] + Math.random() * (span[1] - span[0]),

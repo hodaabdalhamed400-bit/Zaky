@@ -110,6 +110,19 @@ describe("مجسم الفرع ثلاثي الأبعاد ومخططه", () => {
     await prisma.unit.delete({ where: { id: odd.id } });
   });
 
+  it("مخطط تبوك: المكاتب بأرقامها الحقيقية، والمرافق بأنواعها في الدورين", async () => {
+    const { admin } = await setup();
+    const tbk = await prisma.branch.findUniqueOrThrow({ where: { code: "TBK" } });
+    const { BRANCH_PLANS } = await import("@/lib/branch-plans");
+    const p = BRANCH_PLANS.TBK!;
+    expect(p.filter((r) => r.type === "PRIVATE_OFFICE").map((r) => Number(r.code)).sort((a, b) => a - b)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25]);
+    const s = await getBranchScene(prisma, admin, tbk.id);
+    const all = s.floors.flatMap((f) => f.units);
+    for (const k of ["LOUNGE", "PRAYER", "RECEPTION", "STORAGE", "COFFEE"]) expect(all.some((u) => u.kind === "facility" && u.typeKey === k)).toBe(true);
+    expect(all.find((u) => u.typeKey === "PRAYER")!.typeName).toBe("مصلى");
+    expect(s.floors.map((f) => f.name)).toEqual(expect.arrayContaining(["الأول", "الثاني"]));
+  });
+
   it("مخطط غرناطة جاهز وبلا تداخل", async () => {
     const { BRANCH_PLANS } = await import("@/lib/branch-plans");
     const p = BRANCH_PLANS.GRN!;

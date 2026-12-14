@@ -2,7 +2,7 @@
 type Three = typeof import("three");
 type Tex = InstanceType<Three["CanvasTexture"]>;
 
-export type BadgeIcon = "desk" | "people" | "meeting" | "admin" | "water" | "coffee" | "car" | "plan" | "hub";
+export type BadgeIcon = "desk" | "people" | "meeting" | "admin" | "water" | "coffee" | "car" | "sofa" | "prayer" | "box" | "plan" | "hub";
 
 function canvas(size: number) {
   const c = document.createElement("canvas");
@@ -109,6 +109,18 @@ export function createTextures(THREE: Three) {
         x.beginPath(); x.moveTo(84, 112); x.lineTo(156, 112); x.lineTo(148, 168); x.quadraticCurveTo(146, 176, 136, 176); x.lineTo(104, 176); x.quadraticCurveTo(94, 176, 92, 168); x.closePath(); x.stroke();
         x.beginPath(); x.arc(162, 134, 14, -Math.PI / 2, Math.PI / 2); x.stroke();
         for (const sx of [106, 126]) { x.beginPath(); x.moveTo(sx, 98); x.quadraticCurveTo(sx - 8, 88, sx, 78); x.stroke(); }
+        break;
+      case "sofa": // كنبة
+        x.beginPath(); x.moveTo(84, 104); x.lineTo(84, 150); x.lineTo(172, 150); x.lineTo(172, 104); x.stroke();
+        x.strokeRect(96, 118, 64, 20);
+        x.beginPath(); x.moveTo(92, 150); x.lineTo(92, 166); x.moveTo(164, 150); x.lineTo(164, 166); x.stroke();
+        break;
+      case "prayer": // محراب
+        x.beginPath(); x.moveTo(92, 176); x.lineTo(92, 120); x.quadraticCurveTo(92, 82, 128, 76); x.quadraticCurveTo(164, 82, 164, 120); x.lineTo(164, 176); x.closePath(); x.stroke();
+        x.beginPath(); x.moveTo(110, 176); x.lineTo(110, 130); x.quadraticCurveTo(110, 108, 128, 104); x.quadraticCurveTo(146, 108, 146, 130); x.lineTo(146, 176); x.stroke();
+        break;
+      case "box": // صناديق
+        x.strokeRect(82, 124, 44, 44); x.strokeRect(130, 124, 44, 44); x.strokeRect(106, 80, 44, 44);
         break;
       case "car": // سيارة
         x.beginPath(); x.moveTo(78, 150); x.lineTo(84, 124); x.lineTo(104, 100); x.lineTo(152, 100); x.lineTo(172, 124); x.lineTo(178, 150); x.closePath(); x.stroke();
