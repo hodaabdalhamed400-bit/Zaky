@@ -9,7 +9,11 @@ export type PlanRoom = {
   capacity: number;
   label?: string;
   /** نوع المرفق للمجسم: دورات مياه (الافتراضي) أو ركن قهوة */
-  facility?: "wc" | "coffee" | "parking" | "lounge" | "prayer" | "reception" | "storage";
+  facility?: "wc" | "coffee" | "parking" | "lounge" | "prayer" | "reception" | "storage" | "stairs" | "slab";
+  /** مساحة مفتوحة بلا جدران (مثل الاستقبال في صالة) */
+  open?: boolean;
+  /** جهة الباب: n أعلى المخطط، s أسفله (الافتراضي)، w يسار، e يمين */
+  door?: "n" | "s" | "e" | "w";
   /** اسم الدور في المباني متعددة الأدوار (الأرضي، الأول…) — يُطابَق مع أدوار الفرع المسجلة بالاسم */
   floor?: string;
 };

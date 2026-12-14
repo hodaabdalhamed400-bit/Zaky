@@ -120,7 +120,7 @@ describe("مجسم الفرع ثلاثي الأبعاد ومخططه", () => {
     const all = s.floors.flatMap((f) => f.units);
     for (const k of ["LOUNGE", "PRAYER", "RECEPTION", "STORAGE", "COFFEE"]) expect(all.some((u) => u.kind === "facility" && u.typeKey === k)).toBe(true);
     expect(all.find((u) => u.typeKey === "PRAYER")!.typeName).toBe("مصلى");
-    expect(s.floors.map((f) => f.name)).toEqual(expect.arrayContaining(["الأول", "الثاني"]));
+    expect(s.floors.map((f) => f.name)).toEqual(expect.arrayContaining(["الأرضي", "الثاني"]));
   });
 
   it("مخطط غرناطة جاهز وبلا تداخل", async () => {

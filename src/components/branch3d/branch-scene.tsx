@@ -270,37 +270,130 @@ export function BranchScene({ floors, height = 620 }: { floors: SceneFloor[]; he
         base.position.set(ox + (fb.x0 + fb.x1) / 2, 0, oz + (fb.y0 + fb.y1) / 2);
         fg.add(base);
 
-        // أرضية بلاط داكنة بحافة متوهجة
-        const slab = box(fw + 4, 0.3, fd + 4, mat.slab);
-        (day ? tex.tilesLight : tex.tiles).repeat.set((fw + 4) / 8, (fd + 4) / 8);
-        slab.position.set(0, -0.15, 0);
-        base.add(slab);
-        const edge = box(fw + 4.2, 0.12, fd + 4.2, mat.slabEdge);
-        edge.position.y = -0.33;
-        base.add(edge);
-        if (!day) base.add(rect(fw + 4, fd + 4, 0.01, mat.edge));
-        else {
-          // سور خارجي أبيض بزوايا مستديرة يؤطر المبنى مثل مجسمات التصميم الداخلي
-          const OW = fw + 4;
-          const OD = fd + 4;
+        // شكل المبنى: إن كان للدور مخطط بمساحات أرضية (SLAB) يُبنى على شكله الحقيقي (حرف L أو U...)، وإلا مستطيل بزوايا مستديرة
+        const slabs = floor.units.filter((u) => u.typeKey === "SLAB");
+        if (slabs.length) {
+          const res = 0.1;
+          const nx = Math.ceil(fw / res);
+          const nz = Math.ceil(fd / res);
+          const inside = (i: number, j: number) => {
+            if (i < 0 || j < 0 || i >= nx || j >= nz) return false;
+            const px = fb.x0 + (i + 0.5) * res;
+            const pz = fb.y0 + (j + 0.5) * res;
+            return slabs.some((r) => px >= r.x && px <= r.x + r.w && pz >= r.y && pz <= r.y + r.d);
+          };
+          const grid = Array.from({ length: nz }, (_, j) => Array.from({ length: nx }, (_, i) => inside(i, j)));
+          const at = (i: number, j: number) => (i >= 0 && j >= 0 && i < nx && j < nz ? grid[j]![i]! : false);
+          // تقسيم الشكل إلى مستطيلات غير متداخلة (لا وميض في الأرضية)
+          const rects: { i0: number; i1: number; j0: number; j1: number }[] = [];
+          let open: typeof rects = [];
+          for (let j = 0; j <= nz; j++) {
+            const runs: [number, number][] = [];
+            for (let i = 0; i < nx && j < nz; ) {
+              if (!at(i, j)) { i++; continue; }
+              const i0 = i;
+              while (i < nx && at(i, j)) i++;
+              runs.push([i0, i]);
+            }
+            const next: typeof rects = [];
+            for (const [i0, i1] of runs) {
+              const cont = open.find((r) => r.i0 === i0 && r.i1 === i1);
+              if (cont) { cont.j1 = j + 1; next.push(cont); }
+              else next.push({ i0, i1, j0: j, j1: j + 1 });
+            }
+            for (const r of open) if (!next.includes(r)) rects.push(r);
+            open = next;
+          }
+          rects.push(...open);
+          for (const r of rects) {
+            const w = (r.i1 - r.i0) * res;
+            const d = (r.j1 - r.j0) * res;
+            const tx = (day ? tex.tilesLight : tex.tiles).clone();
+            tx.needsUpdate = true;
+            tx.repeat.set(w / 8, d / 8);
+            const piece = box(w, 0.3, d, new THREE.MeshStandardMaterial({ color: 0xffffff, map: tx, roughness: day ? 0.75 : 0.6, metalness: day ? 0 : 0.15 }));
+            piece.position.set(ox + fb.x0 + ((r.i0 + r.i1) / 2) * res, -0.15, oz + fb.y0 + ((r.j0 + r.j1) / 2) * res);
+            fg.add(piece);
+          }
+          // جدران المبنى الخارجية على حدود الشكل (خارج الأرضية)
           const th = 0.3;
           const hh = WALL_H * 0.85;
-          for (const [w, d, x, z] of [
-            [OW - 1.2, th, 0, -OD / 2],
-            [OW - 1.2, th, 0, OD / 2],
-            [th, OD - 1.2, -OW / 2, 0],
-            [th, OD - 1.2, OW / 2, 0],
-          ] as const) {
-            const wall = box(w, hh, d, mat.wallDay);
-            wall.position.set(x, hh / 2, z);
-            base.add(wall);
+          const segs: { x0: number; z0: number; x1: number; z1: number; nx: number; nz: number }[] = [];
+          for (let j = 0; j <= nz; j++) {
+            let run: { a: number; out: number } | null = null;
+            for (let i = 0; i <= nx; i++) {
+              const up = at(i, j - 1);
+              const dn = at(i, j);
+              const out = i < nx && up !== dn ? (up ? 1 : -1) : 0;
+              if (run && out !== run.out) {
+                segs.push({ x0: run.a, z0: j, x1: i, z1: j, nx: 0, nz: run.out });
+                run = null;
+              }
+              if (!run && out) run = { a: i, out };
+            }
           }
-          for (const [x, z, a] of [[-1, -1, Math.PI], [1, -1, Math.PI * 1.5], [1, 1, 0], [-1, 1, Math.PI / 2]] as const) {
-            const corner = new THREE.Mesh(new THREE.CylinderGeometry(0.6 + th / 2, 0.6 + th / 2, hh, 20, 1, true, a, Math.PI / 2), mat.wallDay);
-            corner.position.set(x * (OW / 2 - 0.6), hh / 2, z * (OD / 2 - 0.6));
-            (corner.material as Material).side = THREE.DoubleSide;
-            base.add(corner);
+          for (let i = 0; i <= nx; i++) {
+            let run: { a: number; out: number } | null = null;
+            for (let j = 0; j <= nz; j++) {
+              const lf = at(i - 1, j);
+              const rt = at(i, j);
+              const out = j < nz && lf !== rt ? (lf ? 1 : -1) : 0;
+              if (run && out !== run.out) {
+                segs.push({ x0: i, z0: run.a, x1: i, z1: j, nx: run.out, nz: 0 });
+                run = null;
+              }
+              if (!run && out) run = { a: j, out };
+            }
           }
+          for (const sg of segs) {
+            const len = (Math.abs(sg.x1 - sg.x0) + Math.abs(sg.z1 - sg.z0)) * res + th * 2;
+            const horiz = sg.z0 === sg.z1;
+            const wx = ox + fb.x0 + ((sg.x0 + sg.x1) / 2) * res + (sg.nx * th) / 2;
+            const wz = oz + fb.y0 + ((sg.z0 + sg.z1) / 2) * res + (sg.nz * th) / 2;
+            if (day) {
+              const wall = box(horiz ? len : th, hh, horiz ? th : len, mat.wallDay);
+              wall.position.set(wx, hh / 2, wz);
+              fg.add(wall);
+            } else {
+              const ln = box(horiz ? len : 0.05, 0.03, horiz ? 0.05 : len, mat.net);
+              ln.position.set(wx, 0.02, wz);
+              fg.add(ln);
+            }
+          }
+        } else {
+          // أرضية بلاط داكنة بحافة متوهجة
+          const slab = box(fw + 4, 0.3, fd + 4, mat.slab);
+          (day ? tex.tilesLight : tex.tiles).repeat.set((fw + 4) / 8, (fd + 4) / 8);
+          slab.position.set(0, -0.15, 0);
+          base.add(slab);
+          const edge = box(fw + 4.2, 0.12, fd + 4.2, mat.slabEdge);
+          edge.position.y = -0.33;
+          base.add(edge);
+          if (!day) base.add(rect(fw + 4, fd + 4, 0.01, mat.edge));
+          else {
+            // سور خارجي أبيض بزوايا مستديرة يؤطر المبنى مثل مجسمات التصميم الداخلي
+            const OW = fw + 4;
+            const OD = fd + 4;
+            const th = 0.3;
+            const hh = WALL_H * 0.85;
+            for (const [w, d, x, z] of [
+              [OW - 1.2, th, 0, -OD / 2],
+              [OW - 1.2, th, 0, OD / 2],
+              [th, OD - 1.2, -OW / 2, 0],
+              [th, OD - 1.2, OW / 2, 0],
+            ] as const) {
+              const wall = box(w, hh, d, mat.wallDay);
+              wall.position.set(x, hh / 2, z);
+              base.add(wall);
+            }
+            for (const [x, z, a] of [[-1, -1, Math.PI], [1, -1, Math.PI * 1.5], [1, 1, 0], [-1, 1, Math.PI / 2]] as const) {
+              const corner = new THREE.Mesh(new THREE.CylinderGeometry(0.6 + th / 2, 0.6 + th / 2, hh, 20, 1, true, a, Math.PI / 2), mat.wallDay);
+              corner.position.set(x * (OW / 2 - 0.6), hh / 2, z * (OD / 2 - 0.6));
+              (corner.material as Material).side = THREE.DoubleSide;
+              base.add(corner);
+            }
+          }
+
         }
 
         for (let i = 0; i < (day ? 0 : lightsPerFloor); i++) {
@@ -324,7 +417,11 @@ export function BranchScene({ floors, height = 620 }: { floors: SceneFloor[]; he
         {
           const cands: { y: number; cover: number }[] = [];
           for (let y = fb.y0 + 0.6; y < fb.y1 - 0.6; y += 0.25) {
-            const cover = floor.units.filter((u) => y > u.y - 0.05 && y < u.y + u.d + 0.05).reduce((sum, u) => sum + u.w, 0);
+            const rooms = floor.units.filter((u) => u.typeKey !== "SLAB");
+            const cover = rooms.filter((u) => y > u.y - 0.05 && y < u.y + u.d + 0.05).reduce((sum, u) => sum + u.w, 0);
+            // في المباني غير المستطيلة: الممر لازم يكون داخل المبنى على أغلب عرضه
+            const built = slabs.length ? slabs.filter((r) => y > r.y && y < r.y + r.d).reduce((sum, r) => sum + r.w, 0) : fw;
+            if (built < fw * 0.8) continue;
             cands.push({ y, cover });
           }
           for (const c of cands.sort((a, b) => a.cover - b.cover)) {
@@ -340,6 +437,7 @@ export function BranchScene({ floors, height = 620 }: { floors: SceneFloor[]; he
         fg.add(net);
 
         floor.units.forEach((u, ui) => {
+          if (u.typeKey === "SLAB") return; // مساحة أرضية تحدد شكل المبنى فقط
           const tone = new THREE.Color(TONE[u.tone].color);
           const ghost = u.kind === "plan";
           const cx = ox + u.x + u.w / 2;
@@ -347,6 +445,28 @@ export function BranchScene({ floors, height = 620 }: { floors: SceneFloor[]; he
           const g = new THREE.Group();
           g.position.set(cx, 0, cz);
           fg.add(g);
+          if (u.typeKey === "STAIRS") {
+            // درج: درجات صاعدة على الضلع الأطول مع درابزين
+            const alongZ = u.d >= u.w;
+            const len = alongZ ? u.d : u.w;
+            const wid = alongZ ? u.w : u.d;
+            const n = Math.max(4, Math.floor(len / 0.3));
+            const rise = (WALL_H * 0.95) / n;
+            for (let k = 0; k < n; k++) {
+              const h = rise * (k + 1);
+              const st = box(alongZ ? wid * 0.8 : len / n, h, alongZ ? len / n : wid * 0.8, mat.slab);
+              const p = -len / 2 + (len / n) * (n - k - 0.5);
+              st.position.set(alongZ ? 0 : p, h / 2, alongZ ? p : 0);
+              g.add(st);
+            }
+            for (const sgn of [-1, 1]) {
+              const rail = box(alongZ ? 0.05 : len, 0.05, alongZ ? len : 0.05, mat.lampGlow);
+              rail.position.set(alongZ ? sgn * wid * 0.42 : 0, WALL_H * 0.5 + 0.5, alongZ ? 0 : sgn * wid * 0.42);
+              rail.rotation[alongZ ? "x" : "z"] = (alongZ ? 1 : -1) * Math.atan2(WALL_H * 0.95, len);
+              g.add(rail);
+            }
+            return;
+          }
 
           // أرضية الغرفة: خشب دافئ للمكاتب، داكنة للغرف غير المسجلة
           const floorMat =
@@ -376,22 +496,33 @@ export function BranchScene({ floors, height = 620 }: { floors: SceneFloor[]; he
             ? ghost ? new THREE.MeshStandardMaterial({ color: 0xf7f2ec, roughness: 0.92, transparent: true, opacity: 0.55 }) : mat.wallDay
             : new THREE.MeshStandardMaterial({ color: new THREE.Color(0x1a2b42).lerp(tone, 0.18), transparent: true, opacity: ghost ? 0.1 : 0.3, roughness: 0.1, metalness: 0.3, depthWrite: false });
           const t = day ? 0.16 : 0.06;
-          const door = Math.min(1.1, u.w * 0.35);
-          const walls: [number, number, number, number][] = [
-            [u.w, t, 0, -u.d / 2],
-            [t, u.d, -u.w / 2, 0],
-            [t, u.d, u.w / 2, 0],
-            [(u.w - door) / 2, t, -(door / 2 + (u.w - door) / 4), u.d / 2],
-            [(u.w - door) / 2, t, door / 2 + (u.w - door) / 4, u.d / 2],
-          ];
-          for (const [ww, dd, x, z] of walls) {
+          // الجدران الأربعة، وفتحة الباب في جهته (من المخطط، والافتراضي الواجهة)
+          const walls: [number, number, number, number][] = [];
+          for (const side of ["n", "s", "w", "e"] as const) {
+            const horiz = side === "n" || side === "s";
+            const len = horiz ? u.w : u.d;
+            const fx = side === "w" ? -u.w / 2 : side === "e" ? u.w / 2 : 0;
+            const fz = side === "n" ? -u.d / 2 : side === "s" ? u.d / 2 : 0;
+            if (side !== (u.door ?? "s")) {
+              walls.push(horiz ? [len, t, fx, fz] : [t, len, fx, fz]);
+              continue;
+            }
+            const door = Math.min(1.1, len * 0.35);
+            const part = (len - door) / 2;
+            const off = door / 2 + part / 2;
+            if (horiz) walls.push([part, t, -off, fz], [part, t, off, fz]);
+            else walls.push([t, part, fx, -off], [t, part, fx, off]);
+          }
+          for (const [ww, dd, x, z] of u.open ? [] : walls) {
             const wall = new THREE.Mesh(new THREE.BoxGeometry(ww, WALL_H, dd), glass);
             wall.position.set(x, WALL_H / 2, z);
             wall.userData.unitId = u.id;
             g.add(wall);
             pickables.push(wall);
           }
-          if (!day) {
+          if (u.open) {
+            // مساحة مفتوحة: لا جدران ولا إطار
+          } else if (!day) {
             const frame = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(u.w, WALL_H, u.d)), new THREE.LineBasicMaterial({ color: tone, transparent: true, opacity: ghost ? 0.15 : 0.3 }));
             frame.position.y = WALL_H / 2;
             g.add(frame);
@@ -533,18 +664,20 @@ export function BranchScene({ floors, height = 620 }: { floors: SceneFloor[]; he
             const len = Math.min(2.4, (reception ? u.w : along ? u.w : u.d) * 0.55);
             const sofa = box(len, 0.42, 0.8, mat.sofa);
             const back = box(len, 0.45, 0.18, mat.sofa);
-            const sofaZ = zoneZ - zoneD / 2 + 0.6;
+            // الاستراحة: الكنبة عند الباب والكراسي في المقابل (مثل المخطط) · الاستقبال: الجلسة في الخلف
+            const dir = reception ? 1 : -1;
+            const sofaZ = reception ? zoneZ - zoneD / 2 + 0.6 : zoneD / 2 - 0.6;
             sofa.position.set(0, 0.21, sofaZ);
-            back.position.set(0, 0.62, sofaZ - 0.32);
+            back.position.set(0, 0.62, sofaZ - dir * 0.32);
             const pillows = [-len / 3, len / 3].map((px) => {
               const p = box(0.34, 0.3, 0.12, mat.dark);
-              p.position.set(px, 0.55, sofaZ - 0.18);
+              p.position.set(px, 0.55, sofaZ - dir * 0.18);
               return p;
             });
             const table = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 0.06, 28), mat.wood);
-            table.position.set(0, 0.42, sofaZ + 1.05);
+            table.position.set(0, 0.42, sofaZ + dir * 1.05);
             const tLeg = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.12, 0.4, 10), mat.dark);
-            tLeg.position.set(0, 0.2, sofaZ + 1.05);
+            tLeg.position.set(0, 0.2, sofaZ + dir * 1.05);
             g.add(sofa, back, table, tLeg, ...pillows);
             for (const sgn of [-1, 1]) {
               const arm = new THREE.Group();
@@ -553,13 +686,13 @@ export function BranchScene({ floors, height = 620 }: { floors: SceneFloor[]; he
               const ab = box(0.7, 0.4, 0.14, mat.dark);
               ab.position.set(0, 0.6, -0.28);
               arm.add(seat, ab);
-              arm.position.set(sgn * (len / 2 + 0.55), 0, sofaZ + 1.05);
+              arm.position.set(sgn * (len / 2 + 0.55), 0, sofaZ + dir * 1.05);
               arm.rotation.y = sgn < 0 ? Math.PI / 2 : -Math.PI / 2;
               g.add(arm);
             }
             const rug = new THREE.Mesh(new THREE.PlaneGeometry(len + 1.6, 2.4), mat.rug);
             rug.rotation.x = -Math.PI / 2;
-            rug.position.set(0, 0.066, sofaZ + 0.75);
+            rug.position.set(0, 0.066, sofaZ + dir * 0.75);
             g.add(rug);
             if (reception) {
               const dw = Math.min(2.6, u.w * 0.7);
@@ -659,10 +792,40 @@ export function BranchScene({ floors, height = 620 }: { floors: SceneFloor[]; he
             if (!ghost) seat(u.w / 2 - 1, u.d / 2 - 1.52, 0);
           } else {
             const shared = u.typeKey === "SHARED_OFFICE";
+            if (shared && u.open) {
+              // طاولة عمل طويلة مفتوحة بكراسٍ على الجانبين
+              const alongZ = u.d >= u.w;
+              const len = (alongZ ? u.d : u.w) - 0.8;
+              const tw = Math.min(1.4, (alongZ ? u.w : u.d) * 0.45);
+              const table = box(alongZ ? tw : len, 0.06, alongZ ? len : tw, mat.wood);
+              table.position.y = 0.74;
+              g.add(table);
+              for (const p of [-len / 2 + 0.2, len / 2 - 0.2]) {
+                const leg = box(alongZ ? tw * 0.9 : 0.08, 0.72, alongZ ? 0.08 : tw * 0.9, mat.dark);
+                leg.position.set(alongZ ? 0 : p, 0.36, alongZ ? p : 0);
+                g.add(leg);
+              }
+              const perSide = Math.max(1, Math.ceil(Math.max(2, u.capacity) / 2));
+              let k = 0;
+              for (const sgn of [-1, 1])
+                for (let i = 0; i < perSide; i++, k++) {
+                  const along = -len / 2 + (len / perSide) * (i + 0.5);
+                  const off = sgn * (tw / 2 + 0.38);
+                  const c = chair(k < u.occupiedSeats ? seatMat : mat.chair);
+                  c.position.set(alongZ ? off : along, 0, alongZ ? along : off);
+                  c.rotation.y = alongZ ? (sgn < 0 ? -Math.PI / 2 : Math.PI / 2) : sgn < 0 ? Math.PI : 0;
+                  g.add(c);
+                  const scr = box(0.4, 0.26, 0.03, k < u.occupiedSeats ? mat.screenOn : mat.screenOff);
+                  scr.position.set(alongZ ? off * 0.35 : along, 0.92, alongZ ? along : off * 0.35);
+                  scr.rotation.y = alongZ ? Math.PI / 2 : 0;
+                  g.add(scr);
+                  if (k < u.occupiedSeats) seat(alongZ ? off : along, alongZ ? along : off, c.rotation.y + Math.PI);
+                }
+            } else {
             const n = Math.min(shared ? 24 : 6, Math.max(1, u.capacity));
             const cols = Math.max(1, Math.floor((u.w - 0.6) / 1.5));
             const rows = Math.max(1, Math.ceil(n / cols));
-            const rowGap = Math.min(1.9, (u.d - 0.8) / rows);
+            const rowGap = Math.min(shared ? 3 : 1.9, (u.d - 0.8) / rows); // المساحات المشتركة الطويلة: المكاتب موزعة على طولها
             let placed = 0;
             for (let i = 0; i < n; i++) {
               const col = i % cols;
@@ -682,6 +845,7 @@ export function BranchScene({ floors, height = 620 }: { floors: SceneFloor[]; he
                 seat(x, z + 0.52, Math.PI, s);
                 placed++;
               }
+            }
             }
           }
           if (u.kind !== "facility") {

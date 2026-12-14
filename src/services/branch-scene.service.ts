@@ -44,12 +44,15 @@ export type SceneUnit = {
   cycle: string;
   bookedNow: boolean;
   areaSqm: number | null;
+  /** من المخطط: مساحة مفتوحة بلا جدران، وجهة الباب */
+  open?: boolean;
+  door?: "n" | "s" | "e" | "w";
 };
 
 export type SceneFloor = { id: string | null; name: string; level: number; units: SceneUnit[] };
 
 const EXPIRING_DAYS = 30;
-const FACILITY_NAMES: Record<string, string> = { coffee: "ركن القهوة", parking: "باركينج", lounge: "استراحة", prayer: "مصلى", reception: "الاستقبال", storage: "مخزن", wc: "دورات المياه" };
+const FACILITY_NAMES: Record<string, string> = { coffee: "ركن القهوة", parking: "باركينج", lounge: "استراحة", prayer: "مصلى", reception: "الاستقبال", storage: "مخزن", wc: "دورات المياه", stairs: "الدرج", slab: "" };
 const PLAN_TYPE_NAMES: Record<string, string> = { PRIVATE_OFFICE: "مكتب خاص", SHARED_OFFICE: "مكتب مشترك", MEETING_ROOM: "قاعة اجتماعات", ADMIN_SPACE: "مساحة إدارية", FACILITY: "مرافق" };
 const ROW_WIDTH = 30; // عرض صف الترتيب التلقائي بالأمتار
 const GAP = 1.5;
@@ -211,6 +214,8 @@ export async function getBranchScene(db: Db, actor: Actor, branchId: string) {
       cycle: PRICING_CYCLE_LABELS[u.pricingCycle],
       bookedNow: bookedNow.has(u.id),
       areaSqm: area,
+      ...(fromPlan?.open ? { open: true } : {}),
+      ...(fromPlan?.door ? { door: fromPlan.door } : {}),
     };
   });
 
@@ -241,6 +246,8 @@ export async function getBranchScene(db: Db, actor: Actor, branchId: string) {
       cycle: "",
       bookedNow: false,
       areaSqm: Math.round(p.w * p.d * 10) / 10,
+      ...(p.open || p.facility === "stairs" ? { open: true } : {}),
+      ...(p.door ? { door: p.door } : {}),
     }));
   // الغرف غير المسجلة تُعرض في الدور الذي فيه أغلب وحدات المخطط (أو «الفرع» إن لم توجد أدوار)
   const planFloorId = (() => {

@@ -48,7 +48,7 @@ export function LayoutEditor({
     floors.flatMap((f, fi) => f.units.filter((u) => u.kind === "unit").map((u) => ({ id: u.id, code: u.code, floor: fi, x: u.x, y: u.y, w: u.w, d: u.d, tone: u.tone, typeName: u.typeName }))),
   );
   // غرف المخطط الجاهز غير المسجلة والمرافق: تظهر مرجعًا رماديًا ولا تُحرَّك
-  const refs = floors.flatMap((f, fi) => f.units.filter((u) => u.kind !== "unit").map((u) => ({ ...u, floor: fi })));
+  const refs = floors.flatMap((f, fi) => f.units.filter((u) => u.kind !== "unit" && u.typeKey !== "SLAB").map((u) => ({ ...u, floor: fi })));
   const [floor, setFloor] = useState(0);
   const [sel, setSel] = useState<string | null>(null);
   const [bg, setBg] = useState<{ url: string; width: number; opacity: number } | null>(null);
