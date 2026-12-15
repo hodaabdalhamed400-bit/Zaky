@@ -151,12 +151,33 @@ describe("استيراد بيانات الفرع من Excel", () => {
     expect(msgs).toContain("رقم الجوال فارغ");
     expect(msgs).toContain("تاريخ بداية العقد فارغ");
     expect(msgs).toContain("غير موجود في شيت العملاء");
-    expect(msgs).toContain("مكررة في أكثر من عقد");
+    expect(msgs).toContain("في عقدين");
     expect(msgs).toContain("لا يوجد عقد بالمرجع 99");
     expect(p.units.some((u) => u.code === "101")).toBe(false); // صف المثال لا يُستورد
     expect(await prisma.unit.count({ where: { branchId: branch.id } })).toBe(0);
     await expect(commitBranchImport(prisma, actor, branch.id, bytes)).rejects.toThrow(/خطأ/);
     expect(await prisma.unit.count({ where: { branchId: branch.id } })).toBe(0);
+  });
+
+  it("نفس المكتب في عقدين: مقبول لو متتاليين، ومرفوض لو متداخلين", async () => {
+    const { branch, actor } = await setup();
+    const n = branch.nameAr;
+    const rows = (secondStart: string): Rows => ({
+      units: [[n, "6", "مكتب خاص", null, 7.5, 2, 1725, "شهري", "مؤجرة"]],
+      tenants: [
+        ["لامار", "منشأة", n, null, "0500000101", null, null, null, null, null, "نشط"],
+        ["يترا", "منشأة", n, null, "0500000102", null, null, null, null, null, "نشط"],
+      ],
+      contracts: [
+        [1, null, "لامار", n, "6", null, 1725, addDays(TODAY, -150), 6, null, "شهري"],
+        [2, null, "يترا", n, "6", null, 1725, secondStart, 3, null, "شهري"],
+      ],
+    });
+    const firstEnds = addDays(TODAY, -150 + 182); // بعد نهاية الأول تقريبًا
+    const ok = await previewBranchImport(prisma, actor, branch.id, await book(rows(addDays(firstEnds, 5))));
+    expect(ok.issues.filter((i) => i.level === "error")).toEqual([]);
+    const bad = await previewBranchImport(prisma, actor, branch.id, await book(rows(addDays(TODAY, -60))));
+    expect(bad.issues.some((i) => i.level === "error" && i.message.includes("متداخلين"))).toBe(true);
   });
 
   it("ملف فرع آخر يُرفض", async () => {

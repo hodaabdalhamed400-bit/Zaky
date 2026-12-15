@@ -634,6 +634,7 @@ async function analyze(db: Db, actor: Actor, branchId: string, bytes: Uint8Array
   }
   const contracts: ContractPlan[] = [];
   const usedUnits = new Map<string, string>();
+  const unitUses: { code: string; label: string; row: number; idx: number }[] = [];
   const vatRate = (await db.systemSetting.findUnique({ where: { key: "finance.vat_rate" } }))?.value;
   const rate = typeof vatRate === "string" || typeof vatRate === "number" ? String(vatRate) : "0.15";
   for (const [ref, g] of groups) {
@@ -683,8 +684,8 @@ async function analyze(db: Db, actor: Actor, branchId: string, bytes: Uint8Array
       else if ("invalid" in u && u.invalid && !u.existingId) fail(r.n, `${label}: الوحدة ${code} فيها أخطاء في شيت الوحدات — يُستورد العقد بعد تصحيحها`);
       if (monthly === null) fail(r.n, `${label}: الإيجار الشهري للوحدة ${code} فارغ`);
       else if (monthly === "bad" || monthly <= 0) fail(r.n, `${label}: الإيجار الشهري للوحدة ${code} غير صحيح`);
-      const prev = usedUnits.get(code);
-      if (prev) fail(r.n, `الوحدة ${code} مكررة في أكثر من عقد (${prev} و${label}) — عقد واحد ساري لكل مكتب`);
+      // نفس المكتب في أكثر من عقد مسموح فقط لو الفترات متتالية بدون تداخل (يُفحص بعد حساب تواريخ كل العقود)
+      unitUses.push({ code, label, row: r.n, idx: contracts.length });
       usedUnits.set(code, label);
       if (u && typeof monthly === "number" && u.cycle === "MONTH" && Math.abs(Number(u.price) - monthly) > 0.009)
         warn(S3, r.n, `${label}: إيجار الوحدة ${code} في العقد ${monthly} ر.س بينما سعرها في شيت الوحدات ${Number(u.price)} ر.س — يُعتمد مبلغ العقد`);
@@ -741,6 +742,25 @@ async function analyze(db: Db, actor: Actor, branchId: string, bytes: Uint8Array
       invalid: !ok,
     });
   }
+
+  for (const [i, a] of unitUses.entries())
+    for (const b of unitUses.slice(i + 1)) {
+      if (a.code !== b.code || a.idx === b.idx) continue;
+      const ca = contracts[a.idx]!;
+      const cb = contracts[b.idx]!;
+      const unknown = !ca.start || !ca.end || !cb.start || !cb.end;
+      if (unknown || (ca.start <= cb.end && cb.start <= ca.end)) {
+        ca.invalid = true;
+        cb.invalid = true;
+        err(
+          S3,
+          b.row,
+          unknown
+            ? `الوحدة ${a.code} في عقدين (${a.label} و${b.label}) — اكتب تاريخ بداية ومدة كل عقد، ويُقبلان لو كانا متتاليين بدون تداخل`
+            : `الوحدة ${a.code} في عقدين متداخلين في التاريخ (${a.label} و${b.label}) — عقد واحد ساري لكل مكتب في نفس الفترة`,
+        );
+      }
+    }
 
   // العقود القائمة في النظام لنفس الوحدات: نفس العميل ⇐ تُتجاوز (إعادة رفع)، عميل آخر ⇐ تعارض
   const codesInContracts = contracts.flatMap((c) => c.lines.map((l) => l.unitCode));
