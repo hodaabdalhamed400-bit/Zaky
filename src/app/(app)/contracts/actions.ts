@@ -6,7 +6,7 @@ import { getRequestMeta, requireActionActor, type FormState } from "@/lib/auth/s
 import { toSafeMessage } from "@/lib/errors";
 import {
   approveContract, cancelContract,
-  voidContract, createContract, createRenewalDraft, rejectContract, submitForApproval, terminateContract, updateDraft, updateTerms,
+  voidContract, closeExpiredContract, createContract, createRenewalDraft, rejectContract, submitForApproval, terminateContract, updateDraft, updateTerms,
 } from "@/services/contracts.service";
 
 function readContract(fd: FormData) {
@@ -70,7 +70,7 @@ export async function updateTermsAction(id: string, _p: FormState, fd: FormData)
   return {};
 }
 
-type Op = "submit" | "approve" | "reject" | "cancel" | "void" | "renew" | "terminate";
+type Op = "submit" | "approve" | "reject" | "cancel" | "void" | "close" | "renew" | "terminate";
 
 export async function contractOpAction(id: string, op: Op, _p: FormState, fd: FormData): Promise<FormState> {
   const actor = await requireActionActor();
@@ -83,6 +83,7 @@ export async function contractOpAction(id: string, op: Op, _p: FormState, fd: Fo
     else if (op === "reject") await rejectContract(prisma, actor, id, reason, meta);
     else if (op === "cancel") await cancelContract(prisma, actor, id, reason, meta);
     else if (op === "void") await voidContract(prisma, actor, id, reason, meta);
+    else if (op === "close") await closeExpiredContract(prisma, actor, id, meta);
     else if (op === "renew") target = (await createRenewalDraft(prisma, actor, id, meta)).id;
     else if (op === "terminate")
       await terminateContract(prisma, actor, id, { exitDate: String(fd.get("exitDate") ?? ""), policy: String(fd.get("policy") ?? ""), reason }, meta);

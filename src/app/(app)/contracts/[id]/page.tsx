@@ -4,7 +4,7 @@ import { notFound } from "next/navigation";
 import { prisma } from "@/lib/db";
 import { requirePageActor } from "@/lib/auth/server";
 import { AppError } from "@/lib/errors";
-import { formatDate, formatDateTime, isOverdue } from "@/lib/dates";
+import { formatDate, formatDateTime, isOverdue, todayInRiyadh } from "@/lib/dates";
 import { formatSAR, sum } from "@/lib/money";
 import { BILLING_CYCLE_LABELS } from "@/lib/contract-pricing";
 import { CONTRACT_STATUS_COLOR, CONTRACT_STATUS_LABELS, getContract } from "@/services/contracts.service";
@@ -27,6 +27,7 @@ const DONE: Record<string, string> = {
   approve: "تم اعتماد العقد وإنشاء جدول الأقساط.",
   reject: "أُعيد العقد للتعديل.",
   cancel: "تم إلغاء العقد وتحرير الوحدات.",
+  close: "تم إغلاق العقد وتحرير الوحدات.",
   void: "تم إلغاء العقد وكل أقساطه وتحرير الوحدات. السجل محفوظ في سجل التدقيق.",
   renew: "تم إنشاء مسودة التجديد. راجع السعر حسب الاتفاق ثم أرسلها للاعتماد.",
   terminate: "تم إنهاء العقد.",
@@ -78,7 +79,9 @@ export default async function ContractPage({ params, searchParams }: { params: P
   if (c.status === "ACTIVE" && p.has("contracts.edit")) actions.push(<LinkButton key="t" href={`/contracts/${id}/edit`} variant="secondary">تعديل الشروط</LinkButton>);
   if ((c.status === "ACTIVE" || c.status === "EXPIRED") && p.has("contracts.create") && (!c.renewedBy || c.renewedBy.status === "CANCELLED"))
     actions.push(<OpButton key="n" action={op("renew")} label="إنشاء مسودة تجديد" confirm="إنشاء مسودة تجديد بنفس الوحدات والمدة؟" variant="secondary" />);
-  if (c.status === "ACTIVE" && p.has("contracts.terminate")) actions.push(<TerminateForm key="x" action={op("terminate")} minDate={start} maxDate={end} />);
+  const overdueEnd = c.status === "ACTIVE" && end < todayInRiyadh();
+  if (overdueEnd && p.has("contracts.terminate")) actions.push(<OpButton key="cl" action={op("close")} label="إغلاق العقد (لن يُجدد)" confirm="إغلاق العقد وتحرير الوحدات؟ سيظهر العقد «منتهي»." variant="secondary" />);
+  if (c.status === "ACTIVE" && !overdueEnd && p.has("contracts.terminate")) actions.push(<TerminateForm key="x" action={op("terminate")} minDate={start} maxDate={end} />);
   // عقد معتمد أُدخل بالخطأ (تجربة): لمسؤول النظام فقط وبدون أي دفعات
   if ((c.status === "ACTIVE" || c.status === "EXPIRED") && actor.roleKey === "SUPER_ADMIN" && !(await prisma.payment.count({ where: { contractId: id, status: { in: ["APPROVED", "PENDING_REVIEW"] } } })))
     actions.push(<ReasonOp key="v" action={op("void")} label="إلغاء عقد أُدخل بالخطأ" placeholder="سبب الإلغاء (مثال: عقد تجربة)…" variant="danger" />);
@@ -91,6 +94,9 @@ export default async function ContractPage({ params, searchParams }: { params: P
         actions={<LinkButton href={`/print/contracts/${id}`} variant="secondary">نسخة للطباعة / PDF</LinkButton>}
       />
       {done && DONE[done] && <div className="mb-4"><Alert kind="success">{DONE[done]}</Alert></div>}
+      {c.status === "ACTIVE" && end < todayInRiyadh() && (
+        <div className="mb-4"><Alert kind="warning">انتهت مدة العقد في {formatDate(c.endDate)} ولم يُجدد. الوحدات ما زالت محسوبة مؤجرة — جدّد العقد أو أغلقه.</Alert></div>
+      )}
       {c.rejectionReason && c.status === "DRAFT" && <div className="mb-4"><Alert kind="warning">أُعيد للتعديل: {c.rejectionReason}</Alert></div>}
       {c.status === "TERMINATED" && (
         <div className="mb-4"><Alert kind="warning">أُنهي مبكرًا بتاريخ {formatDate(c.endedAt)} — {c.endReason}. الأقساط القادمة: {c.earlyExitPolicy === "CANCEL_FUTURE" ? "أُلغيت" : "بقيت مستحقة"}. لا يُسترد أي مبلغ مدفوع.</Alert></div>

@@ -8,7 +8,7 @@ import type { PermissionKey } from "@/lib/rbac/permissions";
 import { addDays, dateOnly, todayInRiyadh } from "@/lib/dates";
 import { AUDIT_ACTION_LABELS } from "@/lib/audit";
 import { BILLING_CYCLE_LABELS } from "@/lib/contract-pricing";
-import { computeOccupancy, unitOccupancyToday } from "./occupancy.service";
+import { computeOccupancy, inForceOn, unitOccupancyToday } from "./occupancy.service";
 import { BRANCH_STATUS_LABELS } from "./branches.service";
 import { CONTRACT_STATUS_LABELS } from "./contracts.service";
 import { PAYMENT_METHOD_LABELS, payerName } from "./payments.service";
@@ -134,7 +134,7 @@ export const REPORTS: Record<string, Def> = {
           branch: { select: { nameAr: true } },
           unitType: { select: { nameAr: true } },
           contractUnits: {
-            where: { contract: { status: { in: ["ACTIVE", "TERMINATED", "EXPIRED", "RENEWED"] } }, startDate: { lte: dateOnly(today) }, endDate: { gte: dateOnly(today) } },
+            where: inForceOn(dateOnly(today)),
             include: { contract: { select: { contractNo: true, tenant: { select: { name: true } } } } },
           },
         },

@@ -8,7 +8,7 @@ import type { Actor, RequestMeta } from "@/lib/auth/actor";
 import { assertBranchAccess, branchWhere, hasBranchAccess, requirePermission } from "@/lib/rbac/guard";
 import { dateOnly, todayInRiyadh } from "@/lib/dates";
 import { decimalString, optionalDecimalString, optionalText, parseInput } from "@/lib/validation";
-import { IN_FORCE_STATUSES, unitHasCurrentOrFutureBookings, unitOccupancyToday } from "./occupancy.service";
+import { IN_FORCE_STATUSES, inForceOn, unitHasCurrentOrFutureBookings, unitOccupancyToday } from "./occupancy.service";
 
 export const UNIT_STATUS_LABELS: Record<UnitStatus, string> = {
   AVAILABLE: "متاحة",
@@ -71,11 +71,7 @@ export const UNITS_PAGE_SIZE = 30;
 
 function occupiedNow(today: string): Prisma.ContractUnitListRelationFilter {
   return {
-    some: {
-      contract: { status: { in: [...IN_FORCE_STATUSES] } },
-      startDate: { lte: dateOnly(today) },
-      endDate: { gte: dateOnly(today) },
-    },
+    some: inForceOn(dateOnly(today)),
   };
 }
 
@@ -117,7 +113,7 @@ export async function listUnits(db: Db, actor: Actor, rawFilters: unknown) {
   const occ = await unitOccupancyToday(db, units.map((u) => u.id), today);
   // المستأجرون الحاليون لكل وحدة (للعرض في البطاقات)
   const current = await db.contractUnit.findMany({
-    where: { unitId: { in: units.map((u) => u.id) }, contract: { status: { in: [...IN_FORCE_STATUSES] } }, startDate: { lte: dateOnly(today) }, endDate: { gte: dateOnly(today) } },
+    where: { unitId: { in: units.map((u) => u.id) }, ...inForceOn(dateOnly(today)) },
     select: { unitId: true, endDate: true, contract: { select: { tenant: { select: { name: true } } } } },
     orderBy: { endDate: "asc" },
   });

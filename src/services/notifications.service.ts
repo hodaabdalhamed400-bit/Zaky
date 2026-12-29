@@ -143,6 +143,25 @@ export async function runNotificationJob(db: Db, today = todayInRiyadh()) {
     where: { status: "ACTIVE", endDate: { gte: dateOnly(today), lte: dateOnly(addDays(today, max)) } },
     include: { tenant: { select: { name: true } }, renewedBy: { select: { status: true } } },
   });
+  // عقود انتهت مدتها ولم تُجدد أو تُغلق: تبقى سارية، مع تنبيه (يتكرر أسبوعيًا) حتى يُتخذ إجراء
+  const overdue = await db.contract.findMany({
+    where: { status: "ACTIVE", endDate: { lt: dateOnly(today) } },
+    include: { tenant: { select: { name: true } } },
+  });
+  for (const c of overdue) {
+    const days = Math.round((T - c.endDate.getTime()) / 86_400_000);
+    out.expiring += await notify(db, {
+      type: "CONTRACT_EXPIRING",
+      title: `انتهت مدة العقد ${c.contractNo} منذ ${days} يومًا ولم يُجدد`,
+      body: `${c.tenant.name} — الوحدات ما زالت محسوبة مؤجرة. جدّد العقد أو أغلقه من صفحته`,
+      link: `/contracts/${c.id}`,
+      entityType: "contract",
+      entityId: c.id,
+      dedupeKey: `CONTRACT_OVERDUE_END:${c.id}:${Math.floor(days / 7)}`,
+      branchId: c.branchId,
+      permission: "contracts.create",
+    });
+  }
   for (const c of expiring) {
     const left = Math.round((c.endDate.getTime() - T) / 86_400_000);
     const threshold = days.find((d) => left <= d)!;

@@ -6,7 +6,7 @@ import type { Actor, RequestMeta } from "@/lib/auth/actor";
 import { assertBranchAccess, requirePermission } from "@/lib/rbac/guard";
 import { dateOnly, todayInRiyadh } from "@/lib/dates";
 import { parseInput } from "@/lib/validation";
-import { IN_FORCE_STATUSES, unitOccupancyToday } from "./occupancy.service";
+import { IN_FORCE_STATUSES, inForceOn, unitOccupancyToday } from "./occupancy.service";
 import { PRICING_CYCLE_LABELS, effectiveUnitStatus } from "./units.service";
 import { BRANCH_PLANS } from "@/lib/branch-plans";
 
@@ -135,7 +135,7 @@ export async function getBranchScene(db: Db, actor: Actor, branchId: string) {
   const [occ, current, booked] = await Promise.all([
     unitOccupancyToday(db, ids, today),
     db.contractUnit.findMany({
-      where: { unitId: { in: ids }, contract: { status: { in: [...IN_FORCE_STATUSES] } }, startDate: { lte: T }, endDate: { gte: T } },
+      where: { unitId: { in: ids }, ...inForceOn(T) },
       select: { unitId: true, endDate: true, contract: { select: { tenant: { select: { name: true } } } } },
       orderBy: { endDate: "asc" },
     }),

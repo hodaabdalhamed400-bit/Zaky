@@ -441,6 +441,20 @@ export async function voidContract(db: Db, actor: Actor, id: string, reason: str
   });
 }
 
+/** إغلاق عقد انتهت مدته ولم يُجدد (لا يُغلق تلقائيًا): تتحرر الوحدات ويصبح «منتهي». */
+export async function closeExpiredContract(db: Db, actor: Actor, id: string, meta: RequestMeta = {}) {
+  requirePermission(actor, "contracts.terminate");
+  const c = await getForAction(db, actor, id);
+  if (c.status !== "ACTIVE" || c.endDate.toISOString().slice(0, 10) >= todayInRiyadh()) throw new AppError("STATE", "الإغلاق متاح للعقود النشطة التي انتهت مدتها فقط");
+  return db.$transaction(async (tx) => {
+    const u = await tx.contract.update({ where: { id }, data: { status: "EXPIRED", endedAt: c.endDate } });
+    await syncTenantStatus(tx, c.tenantId);
+    await writeAudit(tx, { actorId: actor.id, action: "contract.expire", entityType: "contract", entityId: id, branchId: c.branchId, meta });
+    await resolve(tx, ["CONTRACT_EXPIRING"], [id]);
+    return u;
+  });
+}
+
 export async function terminateContract(db: Db, actor: Actor, id: string, raw: unknown, meta: RequestMeta = {}) {
   requirePermission(actor, "contracts.terminate");
   const c = await getForAction(db, actor, id);
@@ -535,7 +549,8 @@ export async function listContracts(db: Db, actor: Actor, raw: unknown) {
   else and.push({ status: { not: "CANCELLED" } });
   if (f.expiring) {
     const today = todayInRiyadh();
-    and.push({ status: "ACTIVE", endDate: { gte: dateOnly(today), lte: dateOnly(addDays(today, Number(f.expiring))) } });
+    // تشمل العقود التي انتهت مدتها ولم تُجدد بعد (ما زالت نشطة)
+    and.push({ status: "ACTIVE", endDate: { lte: dateOnly(addDays(today, Number(f.expiring))) } });
   }
   if (f.q) and.push({ OR: [{ contractNo: { contains: f.q, mode: "insensitive" } }, { tenant: { name: { contains: f.q, mode: "insensitive" } } }, { units: { some: { unit: { code: { contains: f.q, mode: "insensitive" } } } } }] });
   const where = { AND: and };
@@ -565,7 +580,7 @@ export async function contractStats(db: Db, actor: Actor, branchId?: string) {
   const today = todayInRiyadh();
   const [byStatus, expiring, monthly] = await Promise.all([
     db.contract.groupBy({ by: ["status"], where: { AND: base }, _count: true }),
-    db.contract.count({ where: { AND: [...base, { status: "ACTIVE", endDate: { gte: dateOnly(today), lte: dateOnly(addDays(today, 30)) } }] } }),
+    db.contract.count({ where: { AND: [...base, { status: "ACTIVE", endDate: { lte: dateOnly(addDays(today, 30)) } }] } }),
     db.contractUnit.aggregate({ where: { contract: { AND: [...base, { status: "ACTIVE" }] } }, _sum: { price: true } }),
   ]);
   const n = (s: ContractStatus) => byStatus.find((x) => x.status === s)?._count ?? 0;
@@ -631,7 +646,8 @@ export async function contractFormOptions(db: Db, actor: Actor) {
 // ───── المهام اليومية ─────
 
 /**
- * - العقود النشطة التي انتهت مدتها: تصبح "مجدد" إن كان لها تجديد معتمد، وإلا "منتهي".
+ * - العقود النشطة التي انتهت مدتها: تصبح "مجدد" إن كان لها تجديد معتمد. غير ذلك لا تُغلق تلقائيًا:
+ *   تبقى سارية (والوحدة مؤجرة) مع تنبيه، حتى تُجدد أو تُغلق يدويًا — إلا إذا أُجرت كل وحداتها بعقد لاحق.
  * - مسودات التجديد: تُنشأ تلقائيًا قبل الانتهاء بعدد أيام الإعداد (قرار معتمد).
  */
 export async function runContractMaintenance(db: Db, today = todayInRiyadh()) {
@@ -642,7 +658,15 @@ export async function runContractMaintenance(db: Db, today = todayInRiyadh()) {
   let expired = 0;
   let renewed = 0;
   for (const c of ended) {
-    const next = c.renewedBy && c.renewedBy.status === "ACTIVE" ? "RENEWED" : "EXPIRED";
+    let next: "RENEWED" | "EXPIRED";
+    if (c.renewedBy && c.renewedBy.status === "ACTIVE") next = "RENEWED";
+    else {
+      // تُغلق فقط إن صارت كل وحداتها مؤجرة بعقد معتمد لاحق؛ وإلا تبقى سارية مع تنبيه
+      const units = await db.contractUnit.findMany({ where: { contractId: c.id }, select: { unitId: true } });
+      const taken = await Promise.all(units.map((u) => db.contractUnit.count({ where: { unitId: u.unitId, contractId: { not: c.id }, contract: { status: "ACTIVE" }, startDate: { gt: c.endDate } } })));
+      if (!units.length || taken.some((n) => n === 0)) continue;
+      next = "EXPIRED";
+    }
     await db.$transaction(async (tx) => {
       const r = await tx.contract.updateMany({ where: { id: c.id, status: "ACTIVE" }, data: { status: next, endedAt: c.endDate } });
       if (r.count) {

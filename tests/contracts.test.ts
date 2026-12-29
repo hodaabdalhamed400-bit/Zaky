@@ -3,10 +3,11 @@ import { randomUUID } from "node:crypto";
 import { prisma, makeActor, branchByCode } from "./helpers";
 import {
   approveContract, cancelContract, createContract, createRenewalDraft, getContract, listContracts, rejectContract,
-  runContractMaintenance, submitForApproval, terminateContract, updateDraft, updateTerms,
+  runContractMaintenance, closeExpiredContract, submitForApproval, terminateContract, updateDraft, updateTerms,
 } from "@/services/contracts.service";
 import { createUnit } from "@/services/units.service";
-import { computeOccupancy } from "@/services/occupancy.service";
+import { computeOccupancy, unitOccupancyToday } from "@/services/occupancy.service";
+import { runNotificationJob } from "@/services/notifications.service";
 import { addDays, todayInRiyadh } from "@/lib/dates";
 import { contractEndDate } from "@/lib/contract-pricing";
 
@@ -220,7 +221,14 @@ describe("التجديد", () => {
     const soonEnd = (await prisma.contract.findUniqueOrThrow({ where: { id: soon.id } })).endDate.toISOString().slice(0, 10);
     expect(soonEnd >= today && soonEnd <= addDays(today, 30)).toBe(true);
     const res = await runContractMaintenance(prisma, today);
+    // لا يُغلق تلقائيًا: يبقى نشطًا والوحدة مؤجرة، مع تنبيه، حتى يُغلق يدويًا
+    expect((await prisma.contract.findUniqueOrThrow({ where: { id: old.id } })).status).toBe("ACTIVE");
+    expect((await unitOccupancyToday(prisma, [u2.id], today)).get(u2.id)).toBe(1);
+    await runNotificationJob(prisma, today);
+    expect(await prisma.notification.count({ where: { entityId: old.id, type: "CONTRACT_EXPIRING", title: { contains: "انتهت مدة" } } })).toBeGreaterThan(0);
+    await closeExpiredContract(prisma, admin, old.id);
     expect((await prisma.contract.findUniqueOrThrow({ where: { id: old.id } })).status).toBe("EXPIRED");
+    expect((await unitOccupancyToday(prisma, [u2.id], today)).get(u2.id)).toBeUndefined();
     const draft = await prisma.contract.findFirst({ where: { previousContractId: soon.id } });
     expect(draft?.status).toBe("DRAFT");
     expect(draft?.createdById).toBeNull();

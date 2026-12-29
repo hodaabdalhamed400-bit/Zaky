@@ -6,6 +6,18 @@ import { dateOnly, todayInRiyadh } from "@/lib/dates";
 export const IN_FORCE_STATUSES = ["ACTIVE", "EXPIRED", "RENEWED", "TERMINATED"] as const;
 
 /**
+ * وحدات العقد السارية في تاريخ معيّن. العقد «النشط» الذي انتهت مدته ولم يُجدد أو يُغلق
+ * يبقى شاغلًا لوحداته (لا يُغلق تلقائيًا) — ويظهر عليه تنبيه حتى يُجدد أو يُغلق يدويًا.
+ */
+export function inForceOn(day: Date): Prisma.ContractUnitWhereInput {
+  return {
+    contract: { status: { in: [...IN_FORCE_STATUSES] } },
+    startDate: { lte: day },
+    OR: [{ endDate: { gte: day } }, { contract: { status: "ACTIVE" } }],
+  };
+}
+
+/**
  * حساب الإشغال — تعريفات معتمدة وموحدة لكل النظام (لوحة التحكم، الفروع، التقارير):
  *
  * المخزون القابل للتأجير = الوحدات غير المؤرشفة وحالتها ليست "غير نشطة"، ونوعها يُؤجر بعقود
@@ -95,7 +107,7 @@ export async function computeOccupancy(db: Db, branchIds: string[] | null, onDat
       SELECT cu.unit_id, SUM(cu.seats)::int AS seats
       FROM contract_units cu
       JOIN contracts c ON c.id = cu.contract_id
-      WHERE c.status IN ('ACTIVE','EXPIRED','RENEWED','TERMINATED') AND ${dateOnly(onDate)}::date BETWEEN cu.start_date AND cu.end_date
+      WHERE c.status IN ('ACTIVE','EXPIRED','RENEWED','TERMINATED') AND cu.start_date <= ${dateOnly(onDate)}::date AND (cu.end_date >= ${dateOnly(onDate)}::date OR c.status = 'ACTIVE')
       GROUP BY cu.unit_id
     )
     SELECT inv.branch_id,
@@ -156,7 +168,7 @@ export async function unitOccupancyToday(db: Db, unitIds: string[], onDate = tod
     SELECT cu.unit_id, SUM(cu.seats)::int AS seats
     FROM contract_units cu JOIN contracts c ON c.id = cu.contract_id
     WHERE c.status IN ('ACTIVE','EXPIRED','RENEWED','TERMINATED') AND cu.unit_id = ANY(${unitIds}::uuid[])
-      AND ${dateOnly(onDate)}::date BETWEEN cu.start_date AND cu.end_date
+      AND cu.start_date <= ${dateOnly(onDate)}::date AND (cu.end_date >= ${dateOnly(onDate)}::date OR c.status = 'ACTIVE')
     GROUP BY cu.unit_id`;
   return new Map(rows.map((r) => [r.unit_id, r.seats]));
 }
@@ -166,7 +178,7 @@ export async function unitHasCurrentOrFutureBookings(db: Db, unitId: string, onD
   const n = await db.contractUnit.count({
     where: {
       unitId,
-      endDate: { gte: dateOnly(onDate) },
+      OR: [{ endDate: { gte: dateOnly(onDate) } }, { contract: { status: "ACTIVE" } }],
       blocksOccupancy: true,
       contract: { status: { in: ["ACTIVE", "PENDING_APPROVAL", "TERMINATED"] } },
     },

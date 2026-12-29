@@ -66,7 +66,7 @@ function ContractCard({ c, today }: { c: Contract; today: number }) {
             <div className={cx("h-full origin-right animate-grow-x rounded-full bg-gradient-to-l", soon ? "from-amber-400 to-amber-600" : "from-accent-500 to-brand-700")} style={{ width: `${elapsed}%` }} />
           </div>
           <p className={cx("mt-1.5 text-xs font-medium", soon ? "text-amber-700" : "text-gray-500")}>
-            {live ? (daysLeft < 0 ? "انتهت مدته" : daysLeft === 0 ? "ينتهي اليوم" : `متبقٍ ${daysLeft} يومًا`) : `${c.durationMonths} شهرًا`}
+            {live ? (daysLeft < 0 ? "انتهت مدته — جدّد أو أغلق" : daysLeft === 0 ? "ينتهي اليوم" : `متبقٍ ${daysLeft} يومًا`) : `${c.durationMonths} شهرًا`}
             {soon && " — قريب الانتهاء"}
           </p>
         </div>
