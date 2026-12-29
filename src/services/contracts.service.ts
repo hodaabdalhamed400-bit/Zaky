@@ -413,6 +413,34 @@ const terminateSchema = z.object({
  *   (القسط المدفوع جزئيًا يبقى ويُعالج بتسوية في المرحلة الرابعة).
  * تنتهي حجوزات الوحدات بتاريخ الخروج فتصبح متاحة من اليوم التالي.
  */
+/**
+ * إلغاء عقد معتمد أُدخل بالخطأ (مثل عقد تجربة): لمسؤول النظام فقط، وبشرط ألا توجد عليه أي دفعة.
+ * يُلغى العقد وكل أقساطه وتتحرر الوحدات — ويبقى السجل كاملًا للتدقيق (لا حذف).
+ */
+export async function voidContract(db: Db, actor: Actor, id: string, reason: string, meta: RequestMeta = {}) {
+  if (actor.roleKey !== "SUPER_ADMIN") throw new ForbiddenError();
+  const c = await getForAction(db, actor, id);
+  if (c.status !== "ACTIVE" && c.status !== "EXPIRED") throw new AppError("STATE", "هذا الإلغاء للعقود المعتمدة فقط؛ المسودات تُلغى من «إلغاء العقد»");
+  const r = parseInput(z.string().trim().min(3, "اذكر سبب الإلغاء").max(1000), reason);
+  const paid = await db.payment.count({ where: { contractId: id, status: { in: ["APPROVED", "PENDING_REVIEW"] } } });
+  if (paid) throw new AppError("STATE", "على العقد دفعات مسجلة؛ استخدم «إنهاء العقد» بدلًا من الإلغاء");
+  const renewal = await db.contract.findFirst({ where: { previousContractId: id, status: { in: ["DRAFT", "PENDING_APPROVAL", "ACTIVE"] } } });
+  if (renewal) throw new AppError("STATE", `للعقد تجديد (${renewal.contractNo})؛ ألغه أولًا`);
+  return db.$transaction(async (tx) => {
+    const sched = await tx.paymentSchedule.updateMany({ where: { contractId: id, status: { not: "CANCELLED" } }, data: { status: "CANCELLED" } });
+    await tx.contractUnit.updateMany({ where: { contractId: id }, data: { blocksOccupancy: false } });
+    const u = await tx.contract.update({ where: { id }, data: { status: "CANCELLED", endReason: r } });
+    await snapshot(tx, id, `إلغاء عقد أُدخل بالخطأ: ${r}`, actor.id);
+    await syncTenantStatus(tx, c.tenantId);
+    await writeAudit(tx, { actorId: actor.id, action: "contract.void", entityType: "contract", entityId: id, branchId: c.branchId, before: { status: c.status }, after: { reason: r, cancelledInstallments: sched.count }, meta });
+    // تنبيهات الأقساط مرتبطة بالقسط نفسه، وتنبيه الانتهاء بالعقد
+    const schedIds = (await tx.paymentSchedule.findMany({ where: { contractId: id }, select: { id: true } })).map((x) => x.id);
+    await resolve(tx, ["PAYMENT_DUE", "PAYMENT_OVERDUE"], schedIds);
+    await resolve(tx, ["CONTRACT_EXPIRING"], [id]);
+    return u;
+  });
+}
+
 export async function terminateContract(db: Db, actor: Actor, id: string, raw: unknown, meta: RequestMeta = {}) {
   requirePermission(actor, "contracts.terminate");
   const c = await getForAction(db, actor, id);

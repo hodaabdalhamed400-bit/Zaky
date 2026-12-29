@@ -69,6 +69,7 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   "unit.archive": "أرشفة وحدة",
   "unit.layout_update": "تعديل مخطط الفرع",
   "branch.import": "استيراد بيانات الفرع من Excel",
+  "contract.void": "إلغاء عقد أُدخل بالخطأ",
   "system.backup_download": "تنزيل نسخة احتياطية",
   "system.backup_email": "إرسال النسخة الاحتياطية الأسبوعية",
   "system.backup_email_failed": "تعذّر إرسال النسخة الاحتياطية",

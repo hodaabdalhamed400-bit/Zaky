@@ -27,6 +27,7 @@ const DONE: Record<string, string> = {
   approve: "تم اعتماد العقد وإنشاء جدول الأقساط.",
   reject: "أُعيد العقد للتعديل.",
   cancel: "تم إلغاء العقد وتحرير الوحدات.",
+  void: "تم إلغاء العقد وكل أقساطه وتحرير الوحدات. السجل محفوظ في سجل التدقيق.",
   renew: "تم إنشاء مسودة التجديد. راجع السعر حسب الاتفاق ثم أرسلها للاعتماد.",
   terminate: "تم إنهاء العقد.",
 };
@@ -78,6 +79,9 @@ export default async function ContractPage({ params, searchParams }: { params: P
   if ((c.status === "ACTIVE" || c.status === "EXPIRED") && p.has("contracts.create") && (!c.renewedBy || c.renewedBy.status === "CANCELLED"))
     actions.push(<OpButton key="n" action={op("renew")} label="إنشاء مسودة تجديد" confirm="إنشاء مسودة تجديد بنفس الوحدات والمدة؟" variant="secondary" />);
   if (c.status === "ACTIVE" && p.has("contracts.terminate")) actions.push(<TerminateForm key="x" action={op("terminate")} minDate={start} maxDate={end} />);
+  // عقد معتمد أُدخل بالخطأ (تجربة): لمسؤول النظام فقط وبدون أي دفعات
+  if ((c.status === "ACTIVE" || c.status === "EXPIRED") && actor.roleKey === "SUPER_ADMIN" && !(await prisma.payment.count({ where: { contractId: id, status: { in: ["APPROVED", "PENDING_REVIEW"] } } })))
+    actions.push(<ReasonOp key="v" action={op("void")} label="إلغاء عقد أُدخل بالخطأ" placeholder="سبب الإلغاء (مثال: عقد تجربة)…" variant="danger" />);
 
   return (
     <>
