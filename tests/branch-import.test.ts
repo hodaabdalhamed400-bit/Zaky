@@ -346,6 +346,22 @@ describe("استيراد بيانات الفرع من Excel", () => {
     expect((await previewBranchImport(prisma, actor, branch.id, other)).blocking).toBe(1);
   });
 
+  it("إجمالي العقد الاختياري: يطابق الإجمالي بالهللة، ويرفض الإجمالي البعيد عن الإيجار × المدة", async () => {
+    const { branch, actor } = await setup();
+    const d = new Date(`${START}T00:00:00Z`);
+    const row = (code: string, extra: Record<string, unknown> = {}) => ({ code, type: "مكتب خاص", capacity: 1, price: 5416.67, status: "مؤجرة", client: "عميل اختبار الإجمالي", mobile: "0500000777", start: d, months: 60, cycle: "نصف سنوي", ...extra });
+    const ok = new Uint8Array(await buildSimpleTemplate(branch.nameAr, [row("1", { total: 1300000, paid: 130000 }), row("2"), row("3"), row("4")]));
+    const p = await previewBranchImport(prisma, actor, branch.id, ok);
+    expect(p.errors).toBe(0);
+    expect(p.contracts[0]).toMatchObject({ total: "1300000.00", installments: 10 });
+    await commitBranchImport(prisma, actor, branch.id, ok);
+    const c = await prisma.contract.findFirstOrThrow({ where: { branchId: branch.id }, include: { schedules: true } });
+    expect(c.totalAmount.toFixed(2)).toBe("1300000.00");
+    expect(c.schedules.every((s) => s.amountDue.toFixed(2) === "130000.00")).toBe(true);
+    const bad = new Uint8Array(await buildSimpleTemplate(branch.nameAr, [row("5", { total: 1200000 })]));
+    expect((await previewBranchImport(prisma, actor, branch.id, bad)).issues.some((i) => i.message.includes("لا يساوي الإيجار الشهري × المدة"))).toBe(true);
+  });
+
   it("يتطلب صلاحيات الإدارة الكاملة", async () => {
     const { branch, staff } = await setup();
     await expect(previewBranchImport(prisma, staff, branch.id, await book({}))).rejects.toThrow();

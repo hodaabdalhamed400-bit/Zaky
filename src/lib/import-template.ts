@@ -25,6 +25,7 @@ const COLUMNS = [
   { key: "months", header: "مدة العقد (بالأشهر)", width: 12, group: "contract", int: true },
   { key: "cycle", header: "طريقة الدفع", width: 12, group: "contract", list: CYCLES },
   { key: "paid", header: "المدفوع حتى اليوم (ر.س)", width: 14, group: "contract", money: true },
+  { key: "total", header: "إجمالي قيمة العقد (اختياري — لمطابقة الهللات)", width: 16, group: "contract", money: true },
   { key: "seats", header: "المقاعد المؤجرة (للمكتب المشترك فقط)", width: 16, group: "extra", int: true },
   { key: "cr", header: "السجل التجاري", width: 13, group: "extra" },
   { key: "vat", header: "الرقم الضريبي", width: 17, group: "extra" },

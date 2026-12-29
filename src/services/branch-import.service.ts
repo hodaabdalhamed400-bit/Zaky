@@ -345,6 +345,7 @@ function fromSimple(sheet: Sheet, branch: string | null) {
           ["مده العقد", /^مده العقد/],
           ["دوره الدفع", /^طريقه الدفع/],
           ["عدد المقاعد", /^المقاعد المؤجره/],
+          ["اجمالي قيمه العقد", /^اجمالي قيمه العقد/],
         ]),
       );
     const paid = g.rows.map((r) => num(r.get(/^المدفوع/)));
@@ -409,6 +410,8 @@ type ContractPlan = {
   total: Prisma.Decimal;
   installments: { seqNo: number; dueDate: string; amountDue: Prisma.Decimal }[];
   paid: Prisma.Decimal;
+  /** فرق تقريب الهللات عند كتابة إجمالي العقد (يُخصم ليطابق الإجمالي تمامًا) */
+  discount: string;
   paidOn: string | null;
   existing: boolean;
   invalid: boolean;
@@ -701,16 +704,24 @@ async function analyze(db: Db, actor: Actor, branchId: string, bytes: Uint8Array
       });
     }
     let calc: ReturnType<typeof computeContract> | null = null;
+    let discount = "0";
     if (ok && typeof start === "string" && typeof months === "number" && cycle) {
       try {
-        calc = computeContract({
-          startDate: start,
-          durationMonths: months,
-          billingCycle: cycle,
-          monthlyPrices: lines.map((l) => l.monthly),
-          discount: "0",
-          vatRate: rate,
-        });
+        const base = { startDate: start, durationMonths: months, billingCycle: cycle, monthlyPrices: lines.map((l) => l.monthly), vatRate: rate };
+        calc = computeContract({ ...base, discount: "0" });
+        // إجمالي العقد (اختياري): يطابق العقد الإجمالي المكتوب بالهللة — فرق التقريب الصغير يُخصم من الأقساط
+        const stated = num(first.get(/^اجمالي قيمه العقد/));
+        if (stated === "bad") fail(first.n, `${label}: إجمالي العقد غير صحيح`);
+        else if (typeof stated === "number") {
+          const diff = calc.rent.minus(stated);
+          const tolerance = Math.max(1, months * lines.length * 0.01);
+          if (diff.isNegative() || diff.gt(tolerance))
+            fail(first.n, `${label}: إجمالي العقد المكتوب (${stated}) لا يساوي الإيجار الشهري × المدة (${calc.rent.toFixed(2)}) — راجع الإيجار الشهري`);
+          else if (diff.gt(0)) {
+            discount = diff.toFixed(2);
+            calc = computeContract({ ...base, discount });
+          }
+        }
       } catch (e) {
         fail(first.n, `${label}: ${toSafeMessage(e)}`);
       }
@@ -737,6 +748,7 @@ async function analyze(db: Db, actor: Actor, branchId: string, bytes: Uint8Array
           amountDue: i.amountDue,
         })) ?? [],
       paid: new Prisma.Decimal(0),
+      discount,
       paidOn: null,
       existing: false,
       invalid: !ok,
@@ -1070,7 +1082,7 @@ export async function commitBranchImport(db: Db, actor: Actor, branchId: string,
             seats: l.seats,
             monthlyPrice: l.monthly,
           })),
-          discountAmount: "0",
+          discountAmount: c.discount,
           notes,
         },
         meta,
