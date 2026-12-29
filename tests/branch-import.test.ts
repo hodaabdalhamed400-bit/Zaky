@@ -125,7 +125,7 @@ describe("استيراد بيانات الفرع من Excel", () => {
         [n, "1", "مكتب خاص", "الثاني", 7.5, 2, 1725, "شهري", "مؤجرة"],
         [n, "1", "مكتب خاص", "الثاني", 7.5, 2, 1725, "شهري", "مؤجرة"], // مكرر
         [n, "2", "مكتب خاص", "الثاني", 7.5, null, null, null, "متاحة"], // ناقص سعة وسعر ودورة
-        [n, "3", "مكتب سحري", "الثاني", 7.5, 2, 1000, "شهري", "متاحة"], // نوع غير معروف
+        [n, "3", "مكتب سحري", "الثاني", 7.5, 2, 1000, "شهري", "متاحة"], // نوع جديد يُضاف تلقائيًا
       ],
       tenants: [
         ["شركة أ", "منشأة", n, null, "0500000001", null, dupCr, null, null, null, "نشط"],
@@ -146,7 +146,7 @@ describe("استيراد بيانات الفرع من Excel", () => {
     expect(msgs).toContain("مكرر في الشيت");
     expect(msgs).toContain("السعة (عدد المقاعد) فارغة");
     expect(msgs).toContain("السعر الأساسي فارغ");
-    expect(msgs).toContain("نوع غير معروف");
+    expect(p.issues.some((i) => i.level === "warning" && i.message.includes("نوع وحدة جديد «مكتب سحري»"))).toBe(true);
     expect(msgs).toMatch(/السجل التجاري .* مكرر/);
     expect(msgs).toContain("رقم الجوال فارغ");
     expect(msgs).toContain("تاريخ بداية العقد فارغ");
@@ -360,6 +360,19 @@ describe("استيراد بيانات الفرع من Excel", () => {
     expect(c.schedules.every((s) => s.amountDue.toFixed(2) === "130000.00")).toBe(true);
     const bad = new Uint8Array(await buildSimpleTemplate(branch.nameAr, [row("5", { total: 1200000 })]));
     expect((await previewBranchImport(prisma, actor, branch.id, bad)).issues.some((i) => i.message.includes("لا يساوي الإيجار الشهري × المدة"))).toBe(true);
+  });
+
+  it("نوع وحدة جديد في الشيت (مثل «استراحة») يُضاف للنظام عند الاستيراد", async () => {
+    const { branch, actor } = await setup();
+    const name = `استراحة اختبار ${randomUUID().slice(0, 4)}`;
+    const bytes = new Uint8Array(await buildSimpleTemplate(branch.nameAr, [{ code: "1", type: name, capacity: 1, price: 3000, status: "متاحة" }, { code: "2", type: name, capacity: 1, price: 3000, status: "متاحة" }]));
+    const p = await previewBranchImport(prisma, actor, branch.id, bytes);
+    expect(p.errors).toBe(0);
+    expect(p.issues.filter((i) => i.message.includes("نوع وحدة جديد"))).toHaveLength(1);
+    await commitBranchImport(prisma, actor, branch.id, bytes);
+    const t = await prisma.unitType.findFirstOrThrow({ where: { nameAr: name } });
+    expect(t).toMatchObject({ occupancyMode: "EXCLUSIVE", leaseMode: "LEASE", isActive: true });
+    expect(await prisma.unit.count({ where: { branchId: branch.id, unitTypeId: t.id } })).toBe(2);
   });
 
   it("يتطلب صلاحيات الإدارة الكاملة", async () => {

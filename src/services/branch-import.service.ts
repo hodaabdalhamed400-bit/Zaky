@@ -377,6 +377,7 @@ type UnitPlan = {
   rented: boolean;
   notes: string | null;
   existingId: string | null;
+  newType: string | null;
   invalid: boolean;
 };
 type TenantPlan = {
@@ -440,7 +441,7 @@ async function analyze(db: Db, actor: Actor, branchId: string, bytes: Uint8Array
     issues.push({ sheet: "الملف", row: null, level: "error", blocking: true, message: `الملف خاص بفرع «${foreign.join("، ")}» وأنت تستورد إلى فرع «${branch.nameAr}». اختر الفرع الصحيح.` });
 
   const [types, existingUnits, floors, tenantsAll] = await Promise.all([
-    db.unitType.findMany({ where: { isActive: true } }),
+    db.unitType.findMany(),
     db.unit.findMany({ where: { branchId }, include: { unitType: true } }),
     db.floor.findMany({ where: { branchId } }),
     db.tenant.findMany({
@@ -454,7 +455,10 @@ async function analyze(db: Db, actor: Actor, branchId: string, bytes: Uint8Array
       },
     }),
   ]);
-  const typeByName = new Map(types.flatMap((t) => [[normName(t.nameAr), t] as const, [normName(t.key), t] as const]));
+  const typeByName = new Map(types.filter((t) => t.isActive).flatMap((t) => [[normName(t.nameAr), t] as const, [normName(t.key), t] as const]));
+  const inactiveTypes = new Set(types.filter((t) => !t.isActive).map((t) => normName(t.nameAr)));
+  // أنواع وحدات جديدة مكتوبة في الشيت (مثل «استراحة») تُضاف للنظام عند الاستيراد: حصرية وتُؤجر بعقود
+  const newTypes = new Map<string, string>();
 
   // ── الوحدات ──
   const units = new Map<string, UnitPlan>();
@@ -476,7 +480,12 @@ async function analyze(db: Db, actor: Actor, branchId: string, bytes: Uint8Array
     const typeTxt = text(r.get(/^نوع الوحده/));
     const type = typeTxt ? typeByName.get(normName(typeTxt)) : undefined;
     if (!typeTxt) err(S1, r.n, `الوحدة ${code}: نوع الوحدة فارغ`);
-    else if (!type) err(S1, r.n, `الوحدة ${code}: نوع غير معروف «${typeTxt}»`);
+    else if (!type && inactiveTypes.has(normName(typeTxt))) err(S1, r.n, `الوحدة ${code}: نوع الوحدة «${typeTxt}» معطّل في النظام — فعّله من «المكاتب والوحدات» أولًا`);
+    else if (!type && (typeTxt.length < 2 || typeTxt.length > 40)) err(S1, r.n, `الوحدة ${code}: نوع غير معروف «${typeTxt}»`);
+    else if (!type && !newTypes.has(normName(typeTxt))) {
+      newTypes.set(normName(typeTxt), typeTxt);
+      warn(S1, r.n, `نوع وحدة جديد «${typeTxt}» — سيُضاف للنظام عند الاستيراد (وحدات حصرية تُؤجر بعقود)`);
+    }
     const cap = num(r.get(/^السعه/));
     if (cap === null) err(S1, r.n, `الوحدة ${code}: السعة (عدد المقاعد) فارغة`);
     else if (cap === "bad" || !Number.isInteger(cap) || cap < 1 || cap > 1000) err(S1, r.n, `الوحدة ${code}: السعة غير صحيحة`);
@@ -500,6 +509,7 @@ async function analyze(db: Db, actor: Actor, branchId: string, bytes: Uint8Array
       code,
       unitTypeId: type?.id ?? "",
       typeName: type?.nameAr ?? typeTxt ?? "",
+      newType: !type && typeTxt && newTypes.has(normName(typeTxt)) ? normName(typeTxt) : null,
       leaseMode: existing?.unitType.leaseMode ?? type?.leaseMode ?? "LEASE",
       occupancyMode: existing?.occupancyMode ?? type?.occupancyMode ?? "EXCLUSIVE",
       floor: text(r.get(/^الدور/)),
@@ -858,7 +868,7 @@ async function analyze(db: Db, actor: Actor, branchId: string, bytes: Uint8Array
     (f, i, a) => a.findIndex((x) => normName(x) === normName(f)) === i,
   );
 
-  return { branch, units, tenants, contracts, issues, floors, newFloors };
+  return { branch, units, tenants, contracts, issues, floors, newFloors, newTypes };
 }
 
 function toPreview(a: Awaited<ReturnType<typeof analyze>>): ImportPreview {
@@ -954,6 +964,14 @@ export async function commitBranchImport(db: Db, actor: Actor, branchId: string,
   const source = { source: "excel_import" };
 
   const base = await db.$transaction(async (tx) => {
+    // الأنواع الجديدة أولًا (فقط المستخدمة في وحدات سليمة)
+    const typeIds = new Map<string, string>();
+    for (const [key, nameAr] of a.newTypes) {
+      if (![...a.units.values()].some((u) => u.newType === key && !u.invalid && !u.existingId)) continue;
+      const t = await tx.unitType.create({ data: { key: `CUSTOM_${randomUUID().slice(0, 8).toUpperCase()}`, nameAr, occupancyMode: "EXCLUSIVE", leaseMode: "LEASE" } });
+      typeIds.set(key, t.id);
+      await writeAudit(tx, { actorId: actor.id, action: "unit_type.create", entityType: "unit_type", entityId: t.id, after: { nameAr, source: "excel_import" }, meta });
+    }
     const floorIds = new Map(a.floors.map((f) => [normName(f.name), f.id]));
     let level = a.floors.reduce((m, f) => Math.max(m, f.level), 0);
     for (const name of a.newFloors) {
@@ -978,7 +996,7 @@ export async function commitBranchImport(db: Db, actor: Actor, branchId: string,
         data: {
           branchId,
           floorId: u.floor ? (floorIds.get(normName(u.floor)) ?? null) : null,
-          unitTypeId: u.unitTypeId,
+          unitTypeId: u.newType ? typeIds.get(u.newType)! : u.unitTypeId,
           code: u.code,
           occupancyMode: u.occupancyMode as "EXCLUSIVE" | "SHARED",
           areaSqm: u.area,
