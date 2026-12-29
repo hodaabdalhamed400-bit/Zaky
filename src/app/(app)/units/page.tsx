@@ -5,7 +5,7 @@ import { requirePageActor } from "@/lib/auth/server";
 import { formatSAR } from "@/lib/money";
 import { formatDate } from "@/lib/dates";
 import { PRICING_CYCLE_LABELS, effectiveUnitStatus, listUnits, unitFormOptions, unitStats } from "@/services/units.service";
-import { Badge, Card, EmptyState, LinkButton, PageHeader, Table, Td, Th, buttonClass, cx, inputClass } from "@/components/ui/primitives";
+import { Alert, Badge, Card, EmptyState, LinkButton, PageHeader, Table, Td, Th, buttonClass, cx, inputClass } from "@/components/ui/primitives";
 import { Icon, type IconName } from "@/components/ui/icons";
 import { StatCard } from "@/components/ui/stat-card";
 
@@ -128,6 +128,8 @@ export default async function UnitsPage({ searchParams }: { searchParams: Promis
         description={`${total} وحدة${filters.archived ? " مؤرشفة" : ""} مطابقة`}
         actions={canManage ? <LinkButton href={filters.branchId ? `/units/new?branchId=${filters.branchId}` : "/units/new"} icon="plus">وحدة جديدة</LinkButton> : undefined}
       />
+
+      {sp.deleted && <div className="mb-4"><Alert kind="success">تم حذف الوحدة {sp.deleted} نهائيًا (مسجّل في سجل التدقيق).</Alert></div>}
 
       {stats.all > 0 && (
         <div className="stagger mb-6 grid grid-cols-2 gap-3 lg:grid-cols-4">

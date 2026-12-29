@@ -531,6 +531,8 @@ export async function listContracts(db: Db, actor: Actor, raw: unknown) {
   if (f.branchId) and.push({ branchId: f.branchId });
   if (f.tenantId) and.push({ tenantId: f.tenantId });
   if (f.status) and.push({ status: f.status });
+  // القائمة العادية لا تعرض العقود الملغاة (تظهر من فلتر «ملغاة» فقط، وسجلها محفوظ)
+  else and.push({ status: { not: "CANCELLED" } });
   if (f.expiring) {
     const today = todayInRiyadh();
     and.push({ status: "ACTIVE", endDate: { gte: dateOnly(today), lte: dateOnly(addDays(today, Number(f.expiring))) } });
@@ -568,7 +570,8 @@ export async function contractStats(db: Db, actor: Actor, branchId?: string) {
   ]);
   const n = (s: ContractStatus) => byStatus.find((x) => x.status === s)?._count ?? 0;
   return {
-    all: byStatus.reduce((a, x) => a + x._count, 0),
+    all: byStatus.reduce((a, x) => a + (x.status === "CANCELLED" ? 0 : x._count), 0),
+    cancelled: n("CANCELLED"),
     active: n("ACTIVE"),
     pending: n("PENDING_APPROVAL"),
     draft: n("DRAFT"),

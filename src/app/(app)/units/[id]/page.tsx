@@ -7,11 +7,11 @@ import { AppError } from "@/lib/errors";
 import { formatSAR } from "@/lib/money";
 import { formatDate, formatDateTime } from "@/lib/dates";
 import { AUDIT_ACTION_LABELS } from "@/lib/audit";
-import { PRICING_CYCLE_LABELS, effectiveUnitStatus, getUnit } from "@/services/units.service";
+import { PRICING_CYCLE_LABELS, effectiveUnitStatus, getUnit, unitHistoryCount } from "@/services/units.service";
 import { Alert, Badge, Card, CardHeader, EmptyState, LinkButton, PageHeader, Table, Td, Th } from "@/components/ui/primitives";
-import { ArchiveUnitForm } from "../unit-form";
+import { ArchiveUnitForm, DeleteUnitForm } from "../unit-form";
 import { DocumentsPanel } from "@/components/documents/documents-panel";
-import { archiveUnitAction } from "../actions";
+import { archiveUnitAction, deleteUnitAction } from "../actions";
 
 export const metadata: Metadata = { title: "بيانات الوحدة" };
 
@@ -64,7 +64,10 @@ export default async function UnitPage({ params, searchParams }: { params: Promi
           {canManage && (
             <Card>
               <CardHeader title={unit.archivedAt ? "وحدة مؤرشفة" : "الأرشفة"} />
-              <div className="p-5"><ArchiveUnitForm action={archiveUnitAction.bind(null, unit.id, !unit.archivedAt)} archived={!!unit.archivedAt} /></div>
+              <div className="space-y-4 p-5">
+                <ArchiveUnitForm action={archiveUnitAction.bind(null, unit.id, !unit.archivedAt)} archived={!!unit.archivedAt} />
+                {(await unitHistoryCount(prisma, unit.id)) === 0 && <DeleteUnitForm action={deleteUnitAction.bind(null, unit.id)} code={unit.code} />}
+              </div>
             </Card>
           )}
           <DocumentsPanel actor={actor} owner={{ unitId: unit.id }} path={`/units/${unit.id}`} categories={["UNIT_PHOTO", "OTHER"]} title="الصور والمرفقات" canUpload={!unit.archivedAt && canManage} />

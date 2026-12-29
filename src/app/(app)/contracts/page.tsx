@@ -106,6 +106,7 @@ export default async function ContractsPage({ searchParams }: { searchParams: Pr
     { label: "بانتظار الاعتماد", n: stats.pending, dot: "bg-amber-400", patch: { status: "PENDING_APPROVAL", expiring: undefined }, active: filters.status === "PENDING_APPROVAL" },
     { label: "مسودات", n: stats.draft, dot: "bg-gray-400", patch: { status: "DRAFT", expiring: undefined }, active: filters.status === "DRAFT" },
     { label: "منتهية", n: stats.expired, dot: "bg-gray-500", patch: { status: "EXPIRED", expiring: undefined }, active: filters.status === "EXPIRED" },
+    ...(stats.cancelled ? [{ label: "ملغاة", n: stats.cancelled, dot: "bg-red-400", patch: { status: "CANCELLED", expiring: undefined }, active: filters.status === "CANCELLED" }] : []),
   ];
 
   return (

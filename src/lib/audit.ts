@@ -67,6 +67,7 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   "unit.update": "تعديل وحدة",
   "unit.status_change": "تغيير حالة وحدة",
   "unit.archive": "أرشفة وحدة",
+  "unit.delete": "حذف وحدة أُضيفت بالخطأ",
   "unit.layout_update": "تعديل مخطط الفرع",
   "branch.import": "استيراد بيانات الفرع من Excel",
   "contract.void": "إلغاء عقد أُدخل بالخطأ",

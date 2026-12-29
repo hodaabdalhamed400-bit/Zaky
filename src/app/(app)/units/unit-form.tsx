@@ -114,6 +114,19 @@ export function UnitForm({
   );
 }
 
+export function DeleteUnitForm({ action, code }: { action: (prev: FormState, fd: FormData) => Promise<FormState>; code: string }) {
+  const [state, formAction, pending] = useActionForm(action, {});
+  return (
+    <ActionForm onSubmit={formAction} pending={pending} className="space-y-3 border-t border-gray-100 pt-4">
+      {state.error && <Alert>{state.error}</Alert>}
+      <p className="text-sm text-gray-500">أُضيفت بالخطأ؟ يمكن حذفها نهائيًا لأنها بلا أي عقد أو حجز أو مستند. يبقى الحذف مسجلًا في سجل التدقيق.</p>
+      <ConfirmButton message={`حذف الوحدة ${code} نهائيًا؟ لا يمكن التراجع.`} variant="danger">
+        حذف الوحدة نهائيًا
+      </ConfirmButton>
+    </ActionForm>
+  );
+}
+
 export function ArchiveUnitForm({ action, archived }: { action: (prev: FormState, fd: FormData) => Promise<FormState>; archived: boolean }) {
   const [state, formAction, pending] = useActionForm(action, {});
   return (

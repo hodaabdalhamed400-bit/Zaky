@@ -5,7 +5,7 @@ import { randomUUID } from "node:crypto";
 import { prisma } from "@/lib/db";
 import { getRequestMeta, requireActionActor, type FormState } from "@/lib/auth/server";
 import { toSafeMessage } from "@/lib/errors";
-import { createUnit, createUnitType, setUnitArchived, setUnitTypeActive, updateUnit } from "@/services/units.service";
+import { deleteUnit, createUnit, createUnitType, setUnitArchived, setUnitTypeActive, updateUnit } from "@/services/units.service";
 
 function readUnit(fd: FormData) {
   const s = (k: string) => String(fd.get(k) ?? "");
@@ -56,6 +56,18 @@ export async function archiveUnitAction(id: string, archived: boolean, _prev: Fo
   revalidatePath("/units");
   revalidatePath(`/units/${id}`);
   return { success: archived ? "تمت أرشفة الوحدة" : "تمت استعادة الوحدة" };
+}
+
+export async function deleteUnitAction(id: string, _prev: FormState, _fd: FormData): Promise<FormState> {
+  const actor = await requireActionActor();
+  let code = "";
+  try {
+    code = (await deleteUnit(prisma, actor, id, await getRequestMeta())).code;
+  } catch (e) {
+    return { error: toSafeMessage(e) };
+  }
+  revalidatePath("/units");
+  redirect(`/units?deleted=${encodeURIComponent(code)}`);
 }
 
 export async function createUnitTypeAction(_prev: FormState, fd: FormData): Promise<FormState> {

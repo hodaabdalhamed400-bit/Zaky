@@ -267,6 +267,30 @@ export async function updateUnit(db: Db, actor: Actor, id: string, raw: unknown,
 }
 
 /** أرشفة بدل الحذف: تبقى الوحدة وسجل إشغالها للتقارير التاريخية. */
+/** هل للوحدة أي سجل (عقود، حجوزات، مستندات)؟ الحذف النهائي فقط لوحدة أُضيفت بالخطأ وليس لها أي سجل. */
+export async function unitHistoryCount(db: Db, id: string) {
+  const [contracts, bookings, documents] = await Promise.all([
+    db.contractUnit.count({ where: { unitId: id } }),
+    db.roomBooking.count({ where: { unitId: id } }),
+    db.document.count({ where: { unitId: id } }),
+  ]);
+  return contracts + bookings + documents;
+}
+
+/** حذف وحدة أُضيفت بالخطأ: نهائي، ومسموح فقط إن لم يكن لها أي عقد أو حجز أو مستند (وإلا تُؤرشف). */
+export async function deleteUnit(db: Db, actor: Actor, id: string, meta: RequestMeta = {}) {
+  requirePermission(actor, "units.manage");
+  const u = await db.unit.findUnique({ where: { id } });
+  if (!u) throw new NotFoundError("الوحدة غير موجودة");
+  assertBranchAccess(actor, u.branchId);
+  if (await unitHistoryCount(db, id)) throw new AppError("HAS_HISTORY", "الوحدة لها عقود أو حجوزات أو مستندات — لا تُحذف، استخدم الأرشفة بدلًا من ذلك");
+  return db.$transaction(async (tx) => {
+    await writeAudit(tx, { actorId: actor.id, action: "unit.delete", entityType: "unit", entityId: id, branchId: u.branchId, before: pick(u), meta });
+    await tx.unit.delete({ where: { id } });
+    return { code: u.code, branchId: u.branchId };
+  });
+}
+
 export async function setUnitArchived(db: Db, actor: Actor, id: string, archived: boolean, meta: RequestMeta = {}) {
   requirePermission(actor, "units.manage");
   const u = await db.unit.findUnique({ where: { id } });
